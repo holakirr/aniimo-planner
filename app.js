@@ -11,6 +11,11 @@ const routes = {
     description: 'Собери свою коллекцию и выбери, кого оставить для боя и кому поручить работу на базе.',
     load: () => import('./roster.js').then(module => module.renderRoster)
   },
+  sync: {
+    title: 'Импорт из игры',
+    description: 'Выбери скриншот или сохранённый снимок. Файлы обрабатываются в браузере.',
+    load: () => import('./sync.js').then(module => module.renderSync)
+  },
   analytics: {
     title: 'Аналитика базы',
     description: 'Проверь выпуск и запасы, сравни рецепты и спланируй следующий уровень.',

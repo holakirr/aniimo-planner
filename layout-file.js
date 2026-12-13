@@ -10,6 +10,13 @@ function serialize(plan) {
   };
 }
 
+// The placement table ends at RV 9 for these three types. Existing copies
+// occur on later maps. Accept at most the last documented count on import.
+export function importLimit(building,rv) {
+  const historical = ['1030001','1030002','1050000'].includes(building.id);
+  return historical && rv>9 && !building.limits[rv-1] ? building.limits[8] : building.limits[rv-1];
+}
+
 function readLayout(data, catalog, positionIssue) {
   if (data?.format !== format || data.version !== 1 || !Number.isInteger(data.rv)
       || data.rv < 1 || data.rv > 22 || !Array.isArray(data.items) || data.items.length > 2000) {
@@ -26,7 +33,7 @@ function readLayout(data, catalog, positionIssue) {
       throw new Error('Проверь постройку №' + (index + 1) + ' в схеме. Уровень, координаты или рецепт недоступны.');
     }
     const count = (counts.get(building.id) || 0) + 1;
-    if (count > building.limits[data.rv - 1]) throw new Error('В схеме превышен лимит RV для «' + building.name + '».');
+    if (count > importLimit(building,data.rv)) throw new Error('В схеме превышен лимит RV для «' + building.name + '».');
     counts.set(building.id, count);
     const item = Object.fromEntries(fields.map(key => [key, raw[key]]));
     item.instanceId = crypto.randomUUID();

@@ -5,7 +5,7 @@ import {snapshotButton} from './improve.js';
 import {drawCrew,limits as crewLimits} from './crew.js';
 import {getOwnedAniimo,getBaseCandidates} from './roster.js';
 import {renderRecipeWorkers} from './staffing.js';
-import {layoutFileControls} from './layout-file.js';
+import {layoutFileControls,importLimit} from './layout-file.js';
 import {templatePicker} from './rv-layout.js';
 import {planStorage,showStoragePreview} from './logistics.js';
 
@@ -98,7 +98,7 @@ function dimensions(item, buildings) {
   if (!row) return null;
   return item.rotation%180===0 ? [row.w,row.h] : [row.h,row.w];
 }
-function positionIssue(item, all, buildings) {
+export function positionIssue(item, all, buildings) {
   const [w,h]=dimensions(item, buildings);
   if (Math.abs(item.x)+w/2>40 || Math.abs(item.z)+h/2>30) return 'Постройка выходит за границы карты.';
   for (const other of all) {
@@ -172,6 +172,9 @@ export async function renderBase(root,{facilityId}={}) {
   function selectedItem() {return plan.items.find(i=>i.instanceId===selected);}
   function count(b) {return plan.items.filter(i=>i.buildingId===b.id).length;}
   function limit(b) {return b.limits[plan.rv-1];}
+  function countLabel(b) {
+    return importLimit(b,plan.rv)!==limit(b) ? 'На базе: '+count(b)+' · лимит не указан' : 'На базе '+count(b)+' из '+limit(b);
+  }
   function selectItem(id) {selected=id;draw();}
   function update(item, values) {
     const next={...item,...values};
@@ -371,7 +374,7 @@ export async function renderBase(root,{facilityId}={}) {
     const rv=select('Уровень RV',Array.from({length:22},(_,i)=>[i+1,'RV '+(i+1)]),plan.rv,value=>{
       const newRv=Number(value);
       const invalid=plan.items.find(i=>buildings.get(i.buildingId).levels.find(l=>l.level===i.level).rv>newRv ||
-        count(buildings.get(i.buildingId))>buildings.get(i.buildingId).limits[newRv-1]);
+        count(buildings.get(i.buildingId))>importLimit(buildings.get(i.buildingId),newRv));
       if(invalid){message('Для RV '+newRv+' сначала убери или понизь «'+buildings.get(invalid.buildingId).name+'».');drawHeader();return;}
       if(!fitsCrew(newRv)){drawHeader();return;}
       plan.rv=newRv;message('');save();draw();
@@ -398,7 +401,7 @@ export async function renderBase(root,{facilityId}={}) {
         return true;
       });
     },'primary');
-    bar.append(tag,rv,summary,optimizeButton,templates,snapshotButton(catalog,next=>{
+    bar.append(tag,rv,summary,optimizeButton,button('Шаги',()=>import('./steps.js').then(m=>m.openSteps())),templates,snapshotButton(catalog,next=>{
       if(next.workers.length>crewLimits[next.rv-1]) {
         message('Состав в снимке превышает лимит RV. Черновик остался без изменений.');
         return;
@@ -438,7 +441,7 @@ export async function renderBase(root,{facilityId}={}) {
     if(!item){panel.append(el('h2','','Место для постройки'),el('p','muted','Добавь постройку из каталога ниже.'));return;}
     const b=buildings.get(item.buildingId), l=b.levels.find(l=>l.level===item.level);
     const top=el('div','bp-inspector-title');top.append(image(b),el('h2','',b.name));panel.append(top);
-    panel.append(el('p','muted',l.w+' × '+l.h+' · На базе '+count(b)+' из '+limit(b)));
+    panel.append(el('p','muted',l.w+' × '+l.h+' · '+countLabel(b)));
     panel.append(select('Уровень постройки',b.levels.map(l=>[l.level,l.level+' ур. · RV '+l.rv,l.rv>plan.rv]),item.level,value=>{
       const lev=b.levels.find(l=>l.level===Number(value));if(!lev||lev.rv>plan.rv)return;
       if(!update(item,{level:lev.level,recipeId:lev.recipes.includes(item.recipeId)?item.recipeId:lev.recipes[0]||''}))drawPanel();
@@ -470,7 +473,7 @@ export async function renderBase(root,{facilityId}={}) {
       const available=plan.rv>=b.levels[0].rv&&count(b)<limit(b);
       const card=button('',()=>add(b.id),'bp-catalog-item');
       card.setAttribute('aria-label','Добавить '+b.name);card.disabled=!available;
-      card.append(image(b));const copy=el('span');copy.append(el('strong','',b.name),el('small','',b.levels[0].rv>plan.rv?'С RV '+b.levels[0].rv:count(b)+' / '+limit(b)+' на базе'));
+      card.append(image(b));const copy=el('span');copy.append(el('strong','',b.name),el('small','',b.levels[0].rv>plan.rv?'С RV '+b.levels[0].rv:countLabel(b)));
       card.append(copy);card.draggable=available;card.ondragstart=e=>{dragBuilding=b.id;e.dataTransfer.setData('text/plain',b.id);e.dataTransfer.effectAllowed='copy';};
       card.ondragend=()=>{dragBuilding='';};cards.append(card);
     }

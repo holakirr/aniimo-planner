@@ -1,0 +1,14 @@
+.recognition form {display:grid;gap:.8rem}
+.recognition-toolbar,.recognition-row,.recognition-fields {display:flex;flex-wrap:wrap;align-items:end;gap:.65rem}
+.recognition-field {display:grid;gap:.25rem;min-width:0;font-size:.88rem;font-weight:650}
+.recognition-field select,.recognition-field input {min-width:0;max-width:100%}
+.recognition-rows {display:grid;gap:.65rem;min-width:0}
+.recognition-rows:empty {display:none}
+.recognition-row {padding:.7rem;border:1px solid var(--line);border-radius:12px}
+.recognition-row input {width:8rem}
+.recognition-row select {max-width:min(16rem,75vw)}
+.recognition-crop {width:56px;height:56px;object-fit:contain;align-self:center;border-radius:6px}
+.recognition-status {margin:0;min-height:1.4em}
+.recognition form > button {justify-self:start}
+.recognition-preview canvas {display:block;max-width:100%;height:auto;margin-top:.5rem;border-radius:8px}
+.recognition-preview summary {cursor:pointer}

@@ -1,0 +1,446 @@
+const types = {pets:'Анимо', buildings:'Постройки', stock:'Ресурсы'};
+const asset = path => new URL(path, import.meta.url).href;
+const pause = () => new Promise(resolve => setTimeout(resolve, 0));
+const maxMatches = 60;
+let catalogPromise;
+const templates = new Map();
+
+async function json(path) {
+  const response = await fetch(asset(path));
+  if (!response.ok) throw new Error('Справочник недоступен');
+  return response.json();
+}
+
+function loadCatalog() {
+  if (!catalogPromise) {
+    catalogPromise = Promise.all([json('pets.json'), json('buildings.json'), json('progression.json')])
+      .then(([pets, catalog, progression]) => [
+        ...pets.map(pet => ({type:'pets', id:pet.id, name:pet.name + ' · ' + pet.form, image:pet.image})),
+        ...catalog.buildings.map(b => ({type:'buildings', id:b.id, name:b.name, image:b.icon, levels:b.levels.map(l => l.level)})),
+        ...Object.entries(progression.items).map(([id, item]) =>
+          ({type:'stock', id, name:item.name, image:item.art ? 'assets/materials/' + id + '.webp' : null})),
+      ]).catch(error => {catalogPromise = undefined; throw error;});
+  }
+  return catalogPromise;
+}
+
+function canvas(width, height) {
+  const node = document.createElement('canvas');
+  node.width = width;
+  node.height = height;
+  return node;
+}
+
+function imageData(image, width, height) {
+  const context = canvas(width, height).getContext('2d', {willReadFrequently:true});
+  context.drawImage(image, 0, 0, width, height);
+  return context.getImageData(0, 0, width, height);
+}
+
+function bounds({data, width, height}) {
+  let left = width, top = height, right = -1, bottom = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] < 180) continue;
+      left = Math.min(left, x); right = Math.max(right, x);
+      top = Math.min(top, y); bottom = Math.max(bottom, y);
+    }
+  }
+  return {left, top, width:right - left + 1, height:bottom - top + 1};
+}
+
+async function makeTemplate(entry) {
+  const image = new Image();
+  image.src = asset(entry.image);
+  await image.decode();
+  const scale = 80 / Math.max(image.naturalWidth, image.naturalHeight);
+  const width = Math.max(1, Math.round(image.naturalWidth * scale));
+  const height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const original = describeTemplate(entry, imageData(image, width, height));
+  const square = Math.abs(Math.log(width / height)) > .065
+    ? describeTemplate(entry, imageData(image, 80, 80)) : null;
+  return [original, square].filter(Boolean);
+}
+
+function describeTemplate(entry, source) {
+  const box = bounds(source);
+  if (box.width < 5 || box.height < 5) return null;
+  const points = [];
+  for (let row = 0; row < 7; row++) {
+    for (let col = 0; col < 7; col++) {
+      const x = Math.round(box.left + (col + .5) * (box.width - 1) / 7);
+      const y = Math.round(box.top + (row + .5) * (box.height - 1) / 7);
+      const pixels = [-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => ((y + dy) * source.width + x + dx) * 4));
+      if (x < 1 || y < 1 || x >= source.width - 1 || y >= source.height - 1
+        || pixels.some(i => source.data[i + 3] < 225)) continue;
+      const rgb = [0, 1, 2].map(channel => Math.round(pixels.reduce((sum, i) => sum + source.data[i + channel], 0) / 9));
+      const texture = pixels.reduce((sum, i) => sum + rgb.reduce((diff, color, c) =>
+        diff + Math.abs(color - source.data[i + c]), 0), 0);
+      points.push({x:(x - box.left) / (box.width - 1), y:(y - box.top) / (box.height - 1), rgb, texture});
+    }
+  }
+  if (points.length < 6) return null;
+  // Put stable, spatially separated color checks first to reject most positions quickly.
+  const sorted = [points.sort((a, b) => a.texture - b.texture)[0]];
+  while (sorted.length < Math.min(points.length, 22)) {
+    const priority = point => Math.min(...sorted.map(other => Math.hypot(point.x - other.x, point.y - other.y)
+      + point.rgb.reduce((diff, value, i) => diff + Math.abs(value - other.rgb[i]), 0) / 1250))
+      - point.texture / 6000;
+    const next = points.filter(point => !sorted.includes(point)).reduce((a, b) => priority(a) >= priority(b) ? a : b);
+    sorted.push(next);
+  }
+  const average = [0,1,2].map(channel => sorted.reduce((sum, point) => sum + point.rgb[channel], 0) / sorted.length);
+  const variation = sorted.reduce((sum, point) => sum + point.rgb.reduce((diff, channel, index) =>
+    diff + Math.abs(channel - average[index]), 0), 0) / (sorted.length * 3);
+  return {entry, ratio:box.width / box.height, points:sorted, threshold:Math.min(15, variation * .66)};
+}
+
+function template(entry) {
+  if (!templates.has(entry.image)) templates.set(entry.image, makeTemplate(entry).catch(() => null));
+  return templates.get(entry.image);
+}
+
+function distance(data, offset, rgb) {
+  return Math.abs(rgb[0] - data[offset]) + Math.abs(rgb[1] - data[offset + 1]) + Math.abs(rgb[2] - data[offset + 2]);
+}
+
+function sampleOffsets(reference, width, height, stride) {
+  return reference.points.map(({x,y,rgb}) => ({
+    offset:(Math.round(y * (height - 1)) * stride + Math.round(x * (width - 1))) * 4, rgb,
+  }));
+}
+
+function scanScale(source, references, size, matches) {
+  const {data, width:stride, height:rows} = source;
+  const step = Math.max(2, Math.round(size / 29));
+  for (const reference of references) {
+    const width = Math.round(size * Math.min(reference.ratio, 1));
+    const height = Math.round(size * Math.min(1 / reference.ratio, 1));
+    if (width > stride || height > rows || Math.min(width, height) < 9) continue;
+    const samples = sampleOffsets(reference, width, height, stride);
+    const a = samples[0], b = samples[1], c = samples[2], d = samples[3];
+    for (let y = 0; y <= rows - height; y += step) {
+      for (let x = 0; x <= stride - width; x += step) {
+        const base = (y * stride + x) * 4;
+        const first = distance(data, base + a.offset, a.rgb);
+        if (first > 95) continue;
+        const quick = first + distance(data, base + b.offset, b.rgb) + distance(data, base + c.offset, c.rgb)
+          + distance(data, base + d.offset, d.rgb);
+        if (quick > 250) continue;
+        let error = quick;
+        for (let i = 4; i < samples.length; i++) {
+          const point = samples[i];
+          error += distance(data, base + point.offset, point.rgb);
+        }
+        const score = error / (samples.length * 3);
+        if (score > reference.threshold + 8) continue;
+        matches.push({reference, entry:reference.entry, score, x, y, width, height});
+      }
+    }
+  }
+}
+
+function refine(source, match) {
+  const {reference} = match;
+  const {data, width:stride, height:rows} = source;
+  const range = Math.max(2, Math.round(Math.max(match.width, match.height) / 22));
+  let best = match;
+  for (let size = Math.max(match.width, match.height) - range; size <= Math.max(match.width, match.height) + range; size++) {
+    const width = Math.round(size * Math.min(reference.ratio, 1));
+    const height = Math.round(size * Math.min(1 / reference.ratio, 1));
+    const samples = sampleOffsets(reference, width, height, stride);
+    for (let y = Math.max(0, match.y - range); y <= Math.min(rows - height, match.y + range); y++) {
+      for (let x = Math.max(0, match.x - range); x <= Math.min(stride - width, match.x + range); x++) {
+        const base = (y * stride + x) * 4;
+        let error = 0;
+        for (const point of samples) error += distance(data, base + point.offset, point.rgb);
+        const score = error / (samples.length * 3);
+        if (score < best.score) best = {...match, x, y, width, height, score};
+      }
+    }
+  }
+  return best;
+}
+
+function overlaps(a, b) {
+  const width = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
+  const height = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+  const intersection = width * height;
+  return intersection / Math.min(a.width * a.height, b.width * b.height) > .58;
+}
+
+async function recognize(file, catalog, category, valid, update) {
+  const bitmap = await createImageBitmap(file);
+  let source;
+  try {
+    const scale = Math.min(1, 680 / Math.max(bitmap.width, bitmap.height));
+    source = imageData(bitmap, Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
+  } finally { bitmap.close(); }
+
+  const entries = catalog.filter(entry => entry.image && (!category || entry.type === category));
+  const references = [];
+  for (let start = 0; start < entries.length; start += 24) {
+    if (!valid()) return null;
+    const batch = await Promise.all(entries.slice(start, start + 24).map(template));
+    references.push(...batch.filter(Boolean).flat());
+  }
+  const matches = [];
+  const limit = Math.min(230, Math.round(Math.max(source.width, source.height) * .64));
+  for (let size = 14; size <= limit; size = Math.max(size + 1, Math.round(size * 1.065))) {
+    if (!valid()) return null;
+    update('Ищем иконки разных размеров…');
+    await pause();
+    scanScale(source, references, size, matches);
+    if (matches.length > 20000) {
+      matches.sort((a, b) => a.score - b.score);
+      matches.length = 10000;
+    }
+  }
+  const shortlist = new Map();
+  const quality = match => match.score + 48 / Math.max(match.width, match.height);
+  for (const match of matches.sort((a,b) => quality(a) - quality(b))) {
+    const batch = shortlist.get(match.entry.type) ?? [];
+    if (batch.length >= 400) continue;
+    if (!batch.some(other => other.reference === match.reference
+      && Math.abs(other.x - match.x) <= 3 && Math.abs(other.y - match.y) <= 3
+      && Math.abs(other.width - match.width) <= 4 && Math.abs(other.height - match.height) <= 4)) {
+      batch.push(match);
+      shortlist.set(match.entry.type, batch);
+    }
+  }
+  const refined = [...shortlist.values()].flat().map(match => refine(source, match))
+    .filter(match => match.score <= Math.min(match.entry.type === 'buildings' ? 15 : 12, match.reference.threshold));
+  const picked = [];
+  for (const match of refined.sort((a,b) => a.score - b.score || b.width * b.height - a.width * a.height)) {
+    if (picked.length >= maxMatches) break;
+    if (!picked.some(other => overlaps(match, other))) picked.push(match);
+  }
+  picked.sort((a,b) => a.y - b.y || a.x - b.x);
+  return {source, picked};
+}
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function button(text, action) {
+  const node = el('button', text);
+  node.type = 'button';
+  node.onclick = action;
+  return node;
+}
+
+function label(title, input) {
+  const node = el('label', '', 'recognition-field');
+  node.append(el('span', title), input);
+  return node;
+}
+
+function numeric(title, min, step = 1) {
+  const input = el('input');
+  input.type = 'number';
+  input.required = true;
+  input.step = step;
+  if (min !== null) input.min = min;
+  return [label(title, input), input];
+}
+
+function screenshot(source, match) {
+  const crop = canvas(match.width, match.height);
+  crop.getContext('2d').putImageData(source, -match.x, -match.y);
+  crop.className = 'recognition-crop';
+  crop.setAttribute('aria-label', 'Фрагмент скриншота');
+  crop.setAttribute('role', 'img');
+  return crop;
+}
+
+export function renderRecognition(root, {onResult}) {
+  if (!document.querySelector('link[data-recognition-style]')) {
+    const style = el('link');
+    style.rel = 'stylesheet';
+    style.href = asset('recognition.css');
+    style.dataset.recognitionStyle = '';
+    document.head.append(style);
+  }
+  let request = 0;
+  let catalog;
+  const rows = new Set();
+  const section = el('section', '', 'recognition');
+  const status = el('p', 'Загружаем справочники…', 'recognition-status');
+  status.setAttribute('role', 'status');
+  const form = el('form');
+  const toolbar = el('div', '', 'recognition-toolbar');
+  const file = el('input');
+  file.type = 'file';
+  file.accept = 'image/png,image/jpeg,image/webp';
+  const category = el('select');
+  category.add(new Option('Все категории', ''));
+  for (const [type, name] of Object.entries(types)) category.add(new Option(name, type));
+  const preview = el('details', '', 'recognition-preview');
+  preview.hidden = true;
+  const review = el('div', '', 'recognition-rows');
+  const add = button('Добавить строку', () => addRow(null, null, category.value || 'pets'));
+  const scan = button('Распознать', run);
+  const submit = el('button', 'Передать проверенные данные', 'primary');
+  submit.type = 'submit';
+  submit.disabled = true;
+  scan.disabled = add.disabled = true;
+  toolbar.append(label('Скриншот', file), label('Что искать', category), scan);
+  form.append(toolbar, status, preview, review, add, submit);
+  section.append(el('h2', 'Распознавание скриншота'),
+    el('p', 'Сверь найденные иконки и введи уровни, координаты, повороты и количества. Изображение обрабатывается в браузере.'),
+    el('p', 'Повторное добавление того же анимо без ID создаст вторую карточку.'), form);
+  root.replaceChildren(section);
+
+  function addRow(match, source, type) {
+    const row = el('div', '', 'recognition-row');
+    if (match) row.append(screenshot(source, match));
+    const chooser = el('select');
+    for (const [id, name] of Object.entries(types)) chooser.add(new Option(name, id));
+    chooser.value = type;
+    const choice = el('select');
+    choice.required = true;
+    const fields = el('div', '', 'recognition-fields');
+    const entry = () => catalog.find(item => item.type === chooser.value && item.id === choice.value);
+    let inputs;
+    function drawFields() {
+      const values = entry();
+      fields.replaceChildren();
+      inputs = {};
+      if (!values) return;
+      if (chooser.value === 'buildings') {
+        const level = el('select');
+        level.required = true;
+        level.add(new Option('Выбери уровень', ''));
+        for (const value of values.levels) level.add(new Option(String(value), String(value)));
+        inputs.level = level;
+        fields.append(label('Уровень', level));
+        const rotation = el('select');
+        rotation.required = true;
+        rotation.add(new Option('Выбери поворот', ''));
+        for (const angle of [0, 90, 180, 270]) rotation.add(new Option(angle + '°', String(angle)));
+        inputs.rotation = rotation;
+        fields.append(label('Поворот', rotation));
+        for (const axis of ['x','z']) {
+          const [field, input] = numeric(axis.toUpperCase(), null, .25);
+          inputs[axis] = input;
+          fields.append(field);
+        }
+      } else {
+        const pet = chooser.value === 'pets';
+        const [field, input] = numeric(pet ? 'Уровень' : 'Количество', pet ? 1 : 0);
+        inputs[pet ? 'level' : 'quantity'] = input;
+        fields.append(field);
+      }
+    }
+    function choices(id) {
+      choice.replaceChildren(new Option('Выбери совпадение', ''));
+      for (const item of catalog.filter(item => item.type === chooser.value)) {
+        choice.add(new Option(item.name, item.id));
+      }
+      choice.value = id ?? '';
+      drawFields();
+    }
+    chooser.onchange = () => choices();
+    choice.onchange = drawFields;
+    choices(match?.entry.id);
+    const record = {entry, values:() => Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, Number(input.value)]))};
+    const remove = button('Убрать', () => {
+      rows.delete(record);
+      row.remove();
+      submit.disabled = !rows.size;
+    });
+    row.append(label('Категория', chooser), label('Совпадение', choice), fields, remove);
+    review.append(row);
+    rows.add(record);
+    submit.disabled = false;
+  }
+
+  async function run() {
+    const selected = file.files[0];
+    if (!selected) {
+      status.textContent = 'Выбери PNG, JPEG или WebP.';
+      return;
+    }
+    if (selected.size > 20 * 1024 * 1024) {
+      status.textContent = 'Выбери изображение размером до 20 МБ.';
+      return;
+    }
+    if (rows.size && !window.confirm('Заменить текущие строки распознавания?')) return;
+    const id = ++request;
+    const valid = () => id === request && root.contains(section);
+    scan.disabled = add.disabled = submit.disabled = file.disabled = category.disabled = true;
+    const update = text => { if (valid()) status.textContent = text; };
+    update('Загружаем иконки из справочника…');
+    try {
+      const result = await recognize(selected, catalog, category.value, valid, update);
+      if (!result || !valid()) return;
+      const full = canvas(result.source.width, result.source.height);
+      full.getContext('2d').putImageData(result.source, 0, 0);
+      full.setAttribute('role', 'img');
+      full.setAttribute('aria-label', 'Загруженный скриншот');
+      preview.replaceChildren(el('summary', 'Посмотреть скриншот'), full);
+      preview.hidden = false;
+      preview.open = false;
+      review.replaceChildren();
+      rows.clear();
+      for (const match of result.picked) addRow(match, result.source, match.entry.type);
+      update(result.picked.length
+        ? 'Найдено совпадений: ' + result.picked.length + '. Проверь каждую строку перед передачей.'
+          + (result.picked.length === maxMatches ? ' Достигнут лимит. Для остальных иконок выбери одну категорию или обрежь скриншот.' : '')
+        : 'Совпадений нет. Попробуй скриншот с более крупными иконками или добавь строки вручную.');
+    } catch {
+      update('Не удалось прочитать изображение. Попробуй другой PNG, JPEG или WebP.');
+    } finally {
+      if (valid()) {
+        scan.disabled = add.disabled = file.disabled = category.disabled = false;
+        submit.disabled = !rows.size;
+      }
+    }
+  }
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled || !rows.size) return;
+    const result = {pets:[], buildings:[], stock:{}};
+    for (const row of rows) {
+      const {id, type} = row.entry();
+      const values = row.values();
+      if (!Object.values(values).every(number => Math.abs(number) <= Number.MAX_SAFE_INTEGER / 4)) {
+        status.textContent = 'Проверь слишком большое число в одной из строк.';
+        return;
+      }
+      if (type === 'pets') result.pets.push({formId:id, level:values.level});
+      if (type === 'buildings') result.buildings.push({buildingId:id, ...values});
+      if (type === 'stock') {
+        if (Object.hasOwn(result.stock, id)) {
+          status.textContent = 'Оставь одну строку для каждого ресурса и введи общее количество.';
+          return;
+        }
+        result.stock[id] = values.quantity;
+      }
+    }
+    scan.disabled = add.disabled = submit.disabled = true;
+    try {
+      const applied = await onResult(result);
+      if (root.contains(section)) status.textContent = applied === false ? 'Данные не приняты. Проверь строки.' : 'Проверенные данные переданы.';
+    } catch {
+      if (root.contains(section)) status.textContent = 'Не удалось передать данные. Проверь строки и повтори.';
+    } finally {
+      scan.disabled = add.disabled = false;
+      submit.disabled = !rows.size;
+    }
+  };
+
+  loadCatalog().then(entries => {
+    if (!root.contains(section)) return;
+    catalog = entries;
+    scan.disabled = add.disabled = false;
+    status.textContent = 'Выбери скриншот. Можно искать во всех категориях или выбрать одну.';
+  }).catch(() => {
+    if (root.contains(section)) status.textContent = 'Не удалось загрузить справочники. Открой раздел заново.';
+  });
+}

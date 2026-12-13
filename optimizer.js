@@ -1,4 +1,4 @@
-import {drawLayoutPreview} from './rv-layout.js';
+import {renderCompareMaps} from './compare-map.js';
 import {getJobs} from './staffing.js';
 import {getOwnedAniimo,getCatalogCandidates,getBaseCandidates} from './roster.js';
 import {hasWorkTalent} from './roster-recommendations.js';
@@ -29,21 +29,6 @@ function section(root,title,lines,open=false){
   for(const line of lines)list.append(node('li',line));
   details.append(node('summary',title+' · '+lines.length),list);
   root.append(details);
-}
-function showMaps(results,plan,next,buildings){
-  const pair=node('div',undefined,'opt-maps');
-  const source=new Map(plan.items.map(p=>[p.instanceId,p]));
-  const changed=new Set(next.items.filter(p=>{
-    const old=source.get(p.instanceId);
-    return p.x!==old.x||p.z!==old.z||p.rotation!==old.rotation;
-  }).map(p=>p.instanceId));
-  for(const [label,items] of [['Сейчас',plan.items],['После переносов',next.items]]){
-    const figure=node('figure'),map=node('div',undefined,'rv-layout-preview');
-    drawLayoutPreview(map,items,buildings);
-    items.forEach((p,i)=>{if(changed.has(p.instanceId))map.children[i].classList.add('opt-moved');});
-    figure.append(node('figcaption',label),map);pair.append(figure);
-  }
-  results.append(pair);
 }
 const coords=p=>'X '+p.x+' / Z '+p.z;
 function compare(plan,next,ctx){
@@ -192,12 +177,11 @@ export function openOptimizer(plan,context,commit){
         const card=node('div');card.append(node('span',label),node('strong',before+' → '+after));cards.append(card);
       }
       if(cards.children.length)results.append(cards);
+      if(moves.length)renderCompareMaps(results,plan.items,proposal.next.items,context.buildings);
       const same=metrics.filter(m=>String(m.before)===String(m.after)&&m.before!=='0 из 0');
       section(results,'Без изменений',same.map(m=>m.label+' · '+m.before));
       if(ctx.demo)results.append(node('p','Пример из каталога. Для подбора своего состава добавь анимо в коллекцию.'));
-      if(moves.length)showMaps(results,plan,proposal.next,context.buildings);
       results.append(node('p','Переносы · '+moves.length+'   /   Рецепты · '+recipes.length+'   /   В состав +'+team.filter(t=>t.startsWith('Добавить')).length+'   /   Из состава −'+team.filter(t=>t.startsWith('Убрать')).length));
-      section(results,'Расстановка',moves,moves.length<4);
       section(results,'Рецепты',recipes,recipes.length<4);
       section(results,'Состав',team,team.length<5);
       section(results,'Обоснование',notes,true);
@@ -212,7 +196,9 @@ export function openOptimizer(plan,context,commit){
       if(stamp!==version()||!commit(proposal.next)){
         fail('Данные изменились или браузер не смог сохранить план. Закрой окно и повтори расчёт.');run.disabled=true;return;
       }
+      const next = proposal.next;
       close();
+      import('./steps.js').then(m=>m.openSteps(plan,next)).catch(()=>alert('План сохранён. Не удалось открыть инструкцию.'));
     }catch{fail('Не удалось сохранить черновик. Проверь хранилище браузера.');}
   }
   prepare();
