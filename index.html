@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#143c32">
+  <meta name="description" content="Спланируй базу Aniimo для RV 1–22, подбери работников и рассчитай выпуск материалов. Бесплатный фанатский планировщик без входа в игру.">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="icon" href="./leaf.svg">
+  <link rel="stylesheet" href="./guide.css">
+  <title>План базы · Aniimo</title>
+  <link rel="stylesheet" href="./app.css">
+  <link rel="stylesheet" href="./base.css">
+  <link rel="stylesheet" href="./progression.css">
+</head>
+<body>
+  <a class="skip" href="#workspace">К содержимому</a>
+  <header class="mast">
+    <div class="mast-inner">
+      <a class="brand" href="#base" aria-label="Aniimo — план базы">aniimo<span class="brand-dot" aria-hidden="true"></span></a>
+      <nav aria-label="Инструменты">
+        <a href="#base"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M10 9v12m5-7h3m-3 3h3"/></svg><span>План базы</span></a>
+        <a href="#roster"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7.5 13.5c1.7-2 2.5-3 4.5-3s2.8 1 4.5 3c1.1 1.3 2.5 2.2 2.5 4 0 1.6-1.1 2.5-2.6 2.5-1.4 0-2.6-1-4.4-1s-3 1-4.4 1C6.1 20 5 19.1 5 17.5c0-1.8 1.4-2.7 2.5-4Z"/><circle cx="4.5" cy="10" r="1.5"/><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="19.5" cy="10" r="1.5"/></svg><span>Анимо</span></a>
+        <a href="#progression"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 18h18M5 18V10h14v8M7 10l2-5h6l2 5M8 14h2m4 0h2"/><path d="M7 18v2m10-2v2"/></svg><span>Развитие RV</span></a>
+      </nav>
+    </div>
+  </header>
+  <main id="workspace" tabindex="-1">
+    <div class="page-head"><h1 id="page-title">План базы</h1><p id="page-description"></p></div>
+    <div id="view" aria-busy="true"></div>
+  </main>
+  <footer class="page-foot"><details><summary>Хранение планов и источники</summary>
+    <p>Неофициальный фанатский проект. Сайт не связан с издателем Aniimo и не управляет игровым аккаунтом.</p>
+    <p>План, коллекция и запасы сохраняются в этом браузере. Чтобы передать расстановку другому игроку, скачай схему во вкладке «План базы».</p>
+    <p>Расчёты используют справочные данные от 1 ноября 2026 года. Портреты форм — из <a href="https://aniiland.wintira.win/aniimodex">Aniiland</a>, иллюстрации построек — из <a href="https://aniimo.gamevault.in/">GameVault</a>.</p>
+  </details></footer>
+  <noscript>Для планировщика включи JavaScript в браузере.</noscript>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

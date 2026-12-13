@@ -1,0 +1,15 @@
+.layout-library {box-sizing:border-box;}
+.layout-library header, .layout-library-actions {display:flex; flex-wrap:wrap; align-items:center; gap:.5rem;}
+.layout-library header {justify-content:space-between;}
+.layout-library h2 {margin:0; font-size:1.15rem;}
+.layout-library section {margin-top:1rem;}
+.layout-library .layout-library-field {display:grid; gap:.3rem; margin:.6rem 0;}
+.layout-library :is(input, select, textarea) {
+  box-sizing:border-box; width:100%; min-width:0; font:inherit; color:inherit;
+  background:#fff; border:1px solid #becdc3; border-radius:6px; padding:.45rem;
+}
+.layout-library textarea {resize:vertical; overflow-wrap:anywhere;}
+.layout-library select {text-overflow:ellipsis;}
+.layout-library [role=status] {margin:.55rem 0; overflow-wrap:anywhere;}
+.layout-library [role=status]:empty {display:none;}
+.layout-library details ul {max-height:12rem; overflow:auto; padding-inline-start:1.5rem;}

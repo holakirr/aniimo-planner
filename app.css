@@ -1,0 +1,72 @@
+:root {
+  color-scheme: light;
+  --ink: #19392f;
+  --muted: #50665a;
+  --green: #136449;
+  --line: #d7e3d5;
+  --paper: #eff4eb;
+  --cream: #fcfdf8;
+  --accent: #f7cc71;
+  --surface-shadow: 0 3px 12px #203f3010;
+  font: 16px/1.48 "Avenir Next", system-ui, sans-serif;
+  color: var(--ink);
+  background: radial-gradient(ellipse at 86% 0, #e0edcc, transparent 34rem), var(--paper);
+}
+* {box-sizing:border-box}
+body {margin:0;min-height:100vh}
+button,select,input,textarea {font:inherit;color:inherit}
+button,select,input:not([type="checkbox"]):not([type="range"]):not([type="radio"]),textarea {
+  border:1px solid #b9c9bf;border-radius:9px;background:#fff;padding:.46rem .7rem;max-width:100%;
+}
+button {cursor:pointer;font-weight:600;line-height:1.35}
+button:hover:enabled {border-color:var(--green);background:#edf5ed}
+button:disabled {opacity:.55;cursor:default}
+button.active,button.primary {background:var(--green);color:white;border-color:var(--green)}
+button.active:hover,button.primary:hover {background:#0b5745}
+:focus-visible {outline:3px solid #ae6a14;outline-offset:3px}
+a {color:var(--green)}
+.skip {position:absolute;left:1rem;top:-5rem;z-index:8;background:white;padding:.5rem}
+.skip:focus {top:.4rem}
+.mast {background:linear-gradient(110deg,#143c32,#1d5140);color:#fff;border-bottom:1px solid #163b30}
+.mast-inner {max-width:1550px;margin:auto;padding:.65rem clamp(14px,3vw,48px);display:flex;align-items:center;gap:clamp(24px,5vw,76px);min-height:68px}
+.brand {display:inline-flex;align-items:baseline;color:#fff;text-decoration:none;font-size:2.25rem;font-weight:850;letter-spacing:-.08em;line-height:1}
+.brand-dot {width:9px;height:9px;background:var(--accent);border-radius:100%;margin-left:4px}
+.mast nav {display:flex;gap:.35rem;align-items:center}
+.mast nav a {display:flex;align-items:center;justify-content:center;gap:.45rem;min-height:44px;color:#e3f0e2;border-radius:10px;text-decoration:none;font-weight:700;line-height:1.15;padding:.55rem .85rem}
+.mast nav a:hover {background:#ffffff18;color:white}
+.mast nav a[aria-current="page"] {background:var(--accent);color:#263b24}
+.mast nav svg {width:1.2rem;height:1.2rem;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.mast :focus-visible {outline-color:var(--accent)}
+main {max-width:1550px;margin:auto;padding:clamp(18px,2.4vw,38px) clamp(14px,3vw,48px) 48px;outline:none}
+.page-head {margin:0 0 1.15rem}
+h1,h2,h3,h4,p {margin-top:0}
+.page-head h1 {font-size:clamp(1.9rem,3.2vw,3rem);line-height:1.06;font-weight:750;letter-spacing:-.045em;margin-bottom:.3rem}
+.page-head p,.muted {color:var(--muted)}
+.page-head p {margin:0;max-width:78ch}
+h2,h3 {line-height:1.2;letter-spacing:-.025em}
+.panel,.card {background:var(--cream);border:1px solid var(--line);border-radius:16px;padding:1rem;box-shadow:var(--surface-shadow)}
+.toolbar {display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+.cards {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(195px,100%),1fr));gap:.8rem}
+img {max-width:100%}
+[hidden] {display:none!important}
+@media(max-width:550px) {
+  .mast-inner {display:grid;gap:.5rem;padding-block:.65rem .5rem}
+  .brand {font-size:1.65rem;justify-self:start}
+  .brand-dot {width:7px;height:7px}
+  .mast nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem}
+  .mast nav a {font-size:.82rem;padding:.38rem .2rem;gap:.27rem;text-align:center}
+  .mast nav svg {width:1rem;height:1rem}
+  .page-head {margin-bottom:.85rem}
+  .page-head p {font-size:.9rem}
+}
+.staffing {margin-top:.65rem;border-top:1px solid var(--line);padding:.6rem 0 0}
+.staffing summary {cursor:pointer;font-weight:650}
+.staffing ul {list-style:none;padding:0;margin:.55rem 0}
+.staffing li {display:grid;grid-template-columns:1fr auto;gap:.12rem .45rem;border-bottom:1px solid var(--line);padding:.5rem 0}
+.staffing li small {color:var(--green)}
+.staffing li span {grid-column:1/-1;color:var(--muted);font-size:.875rem}
+.layout-files {display:inline-flex;flex-wrap:wrap;gap:.45rem}
+.page-foot {max-width:1550px;margin:auto;padding:0 clamp(14px,3vw,48px) 25px;color:var(--muted);font-size:.8rem}
+.page-foot details {border-top:1px solid var(--line);padding-top:.75rem}
+.page-foot summary {cursor:pointer;width:fit-content}
+.page-foot p {margin:.45rem 0 0}

@@ -1,0 +1,10 @@
+.guide-heading{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;margin-bottom:.3rem}
+.guide-heading #page-title{margin:0}
+.guide-trigger{font-size:.85rem;color:var(--green);border-radius:1.2rem;padding:.38rem .8rem}
+.guide-box{width:min(31rem,94vw);max-height:88dvh;overflow:auto;border:1px solid var(--line);border-radius:1.25rem;padding:clamp(1rem,4vw,1.8rem);color:var(--ink);background:white}
+.guide-box::backdrop{background:#102e29a6}
+.guide-box h2{margin:0}
+.guide-box h3{margin:1rem 0 .25rem;font-size:1rem}
+.guide-box p{margin:0;color:var(--muted);font-size:.95rem}
+.guide-box aside{margin:1.1rem 0;background:#edf6ec;padding:.85rem;border-radius:.75rem;font-size:.86rem}
+.guide-box button{width:100%}

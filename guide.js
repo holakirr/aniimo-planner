@@ -1,0 +1,54 @@
+const instructions = {
+  base: [
+    ['Выбери уровень RV', 'В «Расстановках по RV» открой нужный уровень и проверь состав построек. Сохрани текущую схему перед заменой.'],
+    ['Настрой карту', 'Выбери постройку, задай рецепт и перетащи её на свободное место. Включай слои по одному, чтобы проверить температуру, свет и питание.'],
+    ['Собери команду', 'Добавь своих анимо в коллекцию. Пометь бойцов, затем вернись к подбору состава на базе.']
+  ],
+  roster: [
+    ['Собери коллекцию', 'Найди форму в каталоге и добавь своего анимо. Если экземпляров несколько, заведи для каждого отдельную карточку.'],
+    ['Сравни кандидатов', 'Выбери до трёх анимо. Проверь их навыки и индивидуальные параметры.'],
+    ['Оставь бойцов в резерве', 'Поставь метку «Для боя», чтобы исключить анимо из подбора на базу.']
+  ],
+  progression: [
+    ['Задай цель', 'Выбери уровень RV и внеси текущие запасы. Планировщик рассчитает, сколько материалов осталось получить.'],
+    ['Проверь производство', 'Открой расчёт нужного продукта и сверь сырьё с запасами. Расчёт времени не учитывает реальные простои в игре.']
+  ]
+};
+
+export function mountGuide() {
+  const title = document.querySelector('#page-title');
+  const help = document.createElement('button');
+  help.type = 'button';
+  help.textContent = 'Как пользоваться';
+  help.className = 'guide-trigger';
+  const heading = document.createElement('div');
+  heading.className = 'guide-heading';
+  title.before(heading);
+  heading.append(title,help);
+  const dialog = document.createElement('dialog');
+  dialog.className = 'guide-box';
+  dialog.setAttribute('aria-labelledby','guide-title');
+  document.body.append(dialog);
+  function block(tag,text) {
+    const node=document.createElement(tag);
+    node.textContent=text;
+    dialog.append(node);
+    return node;
+  }
+  help.onclick=()=>{
+    dialog.replaceChildren();
+    block('h2',title.textContent).id='guide-title';
+    const route=location.hash.slice(1).split('?')[0];
+    const steps=Object.hasOwn(instructions,route)?instructions[route]:instructions.base;
+    steps.forEach(([label,body],index)=>{
+      block('h3',(index+1)+'. '+label);
+      block('p',body);
+    });
+    block('aside','Это неофициальный планировщик. Вход в игру не нужен. Черновики и импортированные данные остаются в этом браузере. При очистке данных сайта они исчезнут. Передавай другим игрокам только схему, без исходного снимка аккаунта.');
+    const close=block('button','Понятно');
+    close.className='primary';
+    close.onclick=()=>dialog.close();
+    dialog.showModal();
+  };
+  window.addEventListener('hashchange',()=>dialog.close());
+}

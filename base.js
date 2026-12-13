@@ -1,0 +1,525 @@
+import {zoneControls,drawZones} from './zones.js';
+import {proposePower,pole} from './power.js';
+import {snapshotButton} from './improve.js';
+import {drawCrew,limits as crewLimits} from './crew.js';
+import {getOwnedAniimo,getBaseCandidates} from './roster.js';
+import {renderRecipeWorkers} from './staffing.js';
+import {layoutFileControls} from './layout-file.js';
+import {templatePicker} from './rv-layout.js';
+import {planStorage,showStoragePreview} from './logistics.js';
+
+const key = 'aniimo.companion.base.v1';
+let catalogPromise;
+function loadCatalog() {
+  if (!catalogPromise) {
+    catalogPromise=fetch(new URL('./buildings.json', import.meta.url)).then(response=>{
+      if(!response.ok)throw new Error('Building catalog unavailable');
+      return response.json();
+    }).catch(error=>{catalogPromise=undefined;throw error;});
+  }
+  return catalogPromise;
+}
+const example = [
+  ['1010000', -5, -2, '4001000'], ['1010000', -2, -2, '4001000'],
+  ['1010001', -6, 3], ['1040000', 0, 3], ['1020010', 5, 0, '4010174'],
+  ['1020009', -1, -6], ['1010008', -6, -6], ['1010002', 4, 6]
+];
+function initial() {
+  return {version:1, rv:6, example:true, workers:[], items:example.map(([buildingId,x,z,recipeId],i) =>
+    ({instanceId:'starter-'+i, buildingId, x,z,level:1,rotation:0,recipeId:recipeId||''}))};
+}
+function allowedWorkers(ids,incumbents=[]) {
+  const available = new Set(getBaseCandidates().map(p=>p.id));
+  for(const p of getOwnedAniimo()) if(!p.reserved && incumbents.includes(p.id)) available.add(p.id);
+  return [...new Set(ids)].filter(id=>available.has(id));
+}
+export function getBasePlan() {
+  try {
+    const saved=JSON.parse(localStorage.getItem(key));
+    if (saved?.version===1 && Array.isArray(saved.items) && Array.isArray(saved.workers) &&
+        Number.isInteger(saved.rv) && saved.rv>=1 && saved.rv<=22) {
+      return {...saved,workers:allowedWorkers(saved.workers,saved.incumbents)};
+    }
+  } catch {}
+  return initial();
+}
+export function getPlannedRecipes() {
+  return getBasePlan().items.filter(item=>item.recipeId).map(({buildingId,instanceId,level,recipeId}) =>
+    ({buildingId,instanceId,level,recipeId}));
+}
+
+let refreshVisiblePlan;
+function pruneWorkers() {
+  let stored;
+  try {stored=JSON.parse(localStorage.getItem(key));} catch {return;}
+  if (!Array.isArray(stored?.workers)) return;
+  const valid=allowedWorkers(stored.workers,stored.incumbents);
+  if(valid.length!==stored.workers.length) {
+    try {localStorage.setItem(key,JSON.stringify({...stored,workers:valid}));} catch {}
+  }
+}
+function refreshCollection() {
+  pruneWorkers();
+  refreshVisiblePlan?.();
+}
+window.addEventListener('aniimo:collection-change',refreshCollection);
+window.addEventListener('storage',e=>{
+  if(e.key==='aniimo.companion.collection.v1')refreshCollection();
+  else if(e.key===key)refreshVisiblePlan?.();
+});
+
+const el=(tag,cls,text)=>{
+  const e=document.createElement(tag);
+  if(cls)e.className=cls;
+  if(text!==undefined)e.textContent=text;
+  return e;
+};
+function button(text,run,cls='') {
+  const b=el('button',cls,text);b.type='button';b.addEventListener('click',run);return b;
+}
+function select(label, entries, value, change) {
+  const wrap=el('label','bp-field'), input=el('select');
+  wrap.append(el('span','',label),input);
+  for(const [id,title,disabled] of entries) {
+    const opt=new Option(title,id);opt.disabled=Boolean(disabled);input.add(opt);
+  }
+  input.setAttribute('aria-label',label);
+  input.value=value;input.addEventListener('change',()=>change(input.value));
+  return wrap;
+}
+function image(building) {
+  if (!building.icon) return el('span','bp-fallback',building.name.slice(0,2));
+  const img=el('img');img.src=new URL(building.icon,import.meta.url);img.alt='';img.draggable=false;
+  return img;
+}
+function dimensions(item, buildings) {
+  const row=buildings.get(item.buildingId)?.levels.find(l=>l.level===item.level);
+  if (!row) return null;
+  return item.rotation%180===0 ? [row.w,row.h] : [row.h,row.w];
+}
+function positionIssue(item, all, buildings) {
+  const [w,h]=dimensions(item, buildings);
+  if (Math.abs(item.x)+w/2>40 || Math.abs(item.z)+h/2>30) return 'Постройка выходит за границы карты.';
+  for (const other of all) {
+    if (other.instanceId===item.instanceId) continue;
+    const [ow,oh]=dimensions(other,buildings);
+    if(Math.abs(item.x-other.x)<(ow+w)/2 && Math.abs(item.z-other.z)<(oh+h)/2) {
+      return 'Пересечение с постройкой «'+buildings.get(other.buildingId).name+'».';
+    }
+  }
+  return '';
+}
+function qty(list) {return list.map(([name,n])=>name+' × '+n).join(', ');}
+const snap=n=>Math.round(n*4)/4;
+export async function renderBase(root,{facilityId}={}) {
+  const catalog=await loadCatalog(), buildings=new Map(catalog.buildings.map(b=>[b.id,b])), recipes=catalog.recipes;
+  let plan=getBasePlan(), selected, filter='', query='', full=Boolean(plan.audit && !facilityId), center={x:0,z:0};
+  const validItems=items=>items.filter(item=>dimensions(item,buildings) && Number.isFinite(item.x) && Number.isFinite(item.z));
+  plan.items=validItems(plan.items);
+  const readDraft=()=>{try{return localStorage.getItem(key);}catch{return undefined;}};
+  let storedPlan=readDraft();
+  selected=plan.items.find(item=>item.instanceId===facilityId)?.instanceId || plan.items.find(item=>item.buildingId==='1020010')?.instanceId || plan.items[0]?.instanceId;
+  const canvas=el('div','bp-map'), region=el('div','bp-region'), layout=el('div','bp-layout'), panel=el('aside','bp-inspector panel');
+  canvas.setAttribute('role','group');canvas.setAttribute('aria-label','Карта основной области');
+  const bar=el('div','bp-bar'), summary=el('span','bp-summary'), note=el('div','bp-notice');
+  note.setAttribute('role','status');
+  const controls=el('div','bp-toolbar'), deck=el('div','bp-catalog panel'), cards=el('div','bp-palette');
+  const staff=el('section','bp-staff panel');
+  root.replaceChildren(bar,layout,staff);
+  layout.append(region,panel,deck);const layers=el('div','map-layers'),legend=el('div','zone-legend');
+  const active=zoneControls(layers,draw);
+  let coverage;
+  region.append(controls,layers,canvas,legend,note);
+  const logistics=el('section','bp-logistics');
+  region.append(logistics);
+  const powerPanel=el('section','bp-power');
+  powerPanel.setAttribute('aria-label','Предпросмотр электросети');
+  region.insertBefore(powerPanel,canvas);
+  const powerStyles=new URL('./power.css',import.meta.url).href;
+  if(!document.querySelector('link[data-aniimo-power]')) {
+    const sheet=el('link');sheet.rel='stylesheet';sheet.href=powerStyles;sheet.dataset.aniimoPower='';
+    document.head.append(sheet);
+  }
+  let preview=null,powerPreview=null;
+  function clearPowerPreview() {
+    powerPreview=null;
+    powerPanel.replaceChildren();
+    canvas.querySelectorAll('.bp-power-ghost').forEach(node=>node.remove());
+  }
+  function message(msg) {note.textContent=msg;}
+  function save(next=plan) {
+    const hadPowerPreview=Boolean(powerPreview);
+    if(next===plan && hadPowerPreview) {
+      clearPowerPreview();
+      drawMap();
+    }
+    const saved={...next,example:false,workers:allowedWorkers(next.workers,next.incumbents)};
+    try {
+      const serialized=JSON.stringify(saved);
+      localStorage.setItem(key,serialized);
+      storedPlan=serialized;
+    } catch {message('Браузер не смог сохранить черновик. Проверь доступное место.');return;}
+    plan=saved;
+    preview=null;logistics.replaceChildren();canvas.querySelectorAll('.bp-storage-target').forEach(node=>node.remove());
+    if(powerPreview) {
+      clearPowerPreview();
+      drawMap();
+    }
+    window.dispatchEvent(new CustomEvent('aniimo-base-change'));
+    return true;
+  }
+  function selectedItem() {return plan.items.find(i=>i.instanceId===selected);}
+  function count(b) {return plan.items.filter(i=>i.buildingId===b.id).length;}
+  function limit(b) {return b.limits[plan.rv-1];}
+  function selectItem(id) {selected=id;draw();}
+  function update(item, values) {
+    const next={...item,...values};
+    const issue=positionIssue(next,plan.items,buildings);
+    if(issue) {message(issue);return false;}
+    Object.assign(item,values);message('');save();draw();return true;
+  }
+  function manualPosition(item) {
+    const form=el('form','bp-position');
+    const inputs=[['X',item.x],['Z',item.z]].map(([label,n])=>{
+      const wrap=el('label','bp-field'),i=el('input');i.type='number';i.step=.25;i.required=true;i.value=n;
+      wrap.append(el('span','',label),i);form.append(wrap);return i;
+    });
+    const commit=el('button','','Переместить');commit.type='submit';form.append(commit);
+    form.onsubmit=e=>{e.preventDefault();const [x,z]=inputs.map(i=>i.valueAsNumber);
+      if(Number.isFinite(x)&&Number.isFinite(z)&&update(item,{x,z})) focusOn(item);};
+    return form;
+  }
+  function focusOn(item) {
+    if(!full) center={x:Math.min(24,Math.max(-24,item.x)),z:Math.min(18,Math.max(-18,item.z))};
+    drawMap();
+  }
+  function add(buildingId,coords) {
+    const b=buildings.get(buildingId);if(!b) return;
+    if(b.levels[0].rv>plan.rv || count(b)>=limit(b)) {message('Достигнут лимит для RV '+plan.rv+'.');return;}
+    const r=b.levels[0],item={instanceId:crypto.randomUUID(),buildingId:b.id,level:r.level,recipeId:r.recipes[0]||'',rotation:0,x:0,z:0};
+    if(coords) {
+      Object.assign(item,coords);const issue=positionIssue(item,plan.items,buildings);
+      if(issue){message(issue);return;}
+    } else {
+      let found=false;
+      for(let radius=0;radius<=80&&!found;radius++) {
+        for(let dz=-radius;dz<=radius&&!found;dz++) for(let dx=-radius;dx<=radius&&!found;dx++) {
+          if(Math.max(Math.abs(dx),Math.abs(dz))!==radius) continue;
+          item.x=snap(center.x+dx);item.z=snap(center.z+dz);
+          if(!positionIssue(item,plan.items,buildings)) found=true;
+        }
+      }
+      if(!found){message('Свободное место на карте не найдено.');return;}
+    }
+    selected=item.instanceId;plan.items.push(item);message('');save();focusOn(item);draw();
+  }
+  function view() {
+    return full?{x:-40,z:-30,w:80,h:60}:{x:center.x-16,z:center.z-12,w:32,h:24};
+  }
+  function point(e) {
+    const v=view(),r=canvas.getBoundingClientRect();
+    return {x:snap(v.x+(e.clientX-r.left)/r.width*v.w),z:snap(v.z+(e.clientY-r.top)/r.height*v.h)};
+  }
+  function position(marker,item) {
+    const v=view(),[w,h]=dimensions(item,buildings);
+    marker.style.left=(item.x-v.x)/v.w*100+'%';marker.style.top=(item.z-v.z)/v.h*100+'%';
+    marker.style.width=w/v.w*100+'%';marker.style.height=h/v.h*100+'%';
+  }
+  function drawMap() {
+    canvas.replaceChildren();
+    const v=view();
+    const proposed=powerPreview?.upgrades.map(({item})=>item) || [];
+    const proposedById=new Map(proposed.map(item=>[item.instanceId,item]));
+    const mapPlan=powerPreview?{...plan,items:[...plan.items.map(item=>proposedById.get(item.instanceId)||item),...powerPreview.added]}:plan;
+    const mapCoverage=drawZones(canvas,legend,mapPlan,v,item=>dimensions(item,buildings),active,item=>{
+      if(!plan.items.includes(item)) {
+        const original=plan.items.find(row=>row.instanceId===item.instanceId);
+        if(!original)return;
+        item=original;
+      }
+      selected=item.instanceId;full=false;focusOn(item);draw();
+      canvas.scrollIntoView({block:'nearest'});
+    });
+    coverage=new Map(plan.items.map(item=>[item,mapCoverage.get(proposedById.get(item.instanceId)||item)]));
+    canvas.style.setProperty('--bp-cell',100/v.w+'%');
+    canvas.style.setProperty('--bp-row',100/v.h+'%');
+    canvas.style.backgroundPosition=(((-v.x)%1)/v.w*100)+'% '+(((-v.z)%1)/v.h*100)+'%';
+    for (const item of plan.items) {
+      const b=buildings.get(item.buildingId),marker=el('button','bp-marker');
+      marker.type='button';marker.title=b.name+' · X '+item.x+' / Z '+item.z;
+      const zone=coverage.get(item);
+      if(zone?.text) marker.title+=' · '+zone.text;
+      if(zone?.color) marker.style.setProperty('--coverage',zone.color);
+      if(zone?.warning) marker.classList.add('zone-warning');
+      marker.setAttribute('aria-label',marker.title);marker.setAttribute('aria-pressed',String(item.instanceId===selected));
+      marker.dataset.instance=item.instanceId;
+      const orientation=el('span','bp-orientation','▴');
+      orientation.setAttribute('aria-hidden','true');
+      orientation.style.transform='rotate('+item.rotation+'deg)';
+      marker.append(image(b),orientation,el('span','bp-map-label',b.name));position(marker,item);
+      marker.addEventListener('click',()=>selectItem(item.instanceId));
+      marker.onpointerdown=e=>{
+        if(e.button!==0) return;
+        const start=point(e),origin={x:item.x,z:item.z};
+        let moved=false;marker.setPointerCapture(e.pointerId);
+        marker.onpointermove=ev=>{
+          const p=point(ev),trial={...item,x:snap(origin.x+p.x-start.x),z:snap(origin.z+p.z-start.z)};
+          if(trial.x!==origin.x||trial.z!==origin.z) moved=true;
+          position(marker,trial);marker.classList.toggle('bp-invalid',Boolean(positionIssue(trial,plan.items,buildings)));
+        };
+        marker.onpointercancel=()=>{marker.onpointermove=null;drawMap();};
+        marker.onpointerup=ev=>{
+          marker.onpointermove=null;marker.onpointerup=null;
+          selected=item.instanceId;
+          if(!moved){draw();return;}
+          const p=point(ev);
+          if(!update(item,{x:snap(origin.x+p.x-start.x),z:snap(origin.z+p.z-start.z)})) draw();
+        };
+      };
+      canvas.append(marker);
+    }
+    for(const item of [...(powerPreview?.added || []),...proposed]) {
+      const b=buildings.get(item.buildingId),ghost=el('span','bp-power-ghost');
+      ghost.title=b.name+' · ур. '+item.level+' · X '+item.x+' / Z '+item.z;
+      ghost.setAttribute('aria-hidden','true');
+      ghost.append(image(b));position(ghost,item);canvas.append(ghost);
+    }
+    for(const move of preview?.moves || []) {
+      const item=plan.items.find(i=>i.instanceId===move.instanceId);
+      if(!item)continue;
+      const ghost=el('span','bp-storage-target',String(move.number));
+      ghost.title='Предлагаемое место склада '+move.number;
+      position(ghost,{...item,...move.to});canvas.append(ghost);
+    }
+  }
+  function previewStorage() {
+    clearPowerPreview();
+    preview=planStorage(plan.items,buildings,(item,items)=>positionIssue(item,items,buildings));
+    if(preview.moves?.length)full=true;
+    message('');
+    showStoragePreview(logistics,preview,()=>{
+      if(!preview?.moves?.length)return;
+      const moved=preview.moves.length;
+      for(const move of preview.moves)Object.assign(plan.items.find(i=>i.instanceId===move.instanceId),move.to);
+      message('Складов перенесено в черновике: '+moved+'.');save();draw();
+    },()=>{preview=null;logistics.replaceChildren();drawMap();});
+    drawHeader();drawMap();
+  }
+  function previewPower() {
+    if(storedPlan!==readDraft()) {
+      refreshVisiblePlan();
+      message('Черновик обновился. Запусти расчёт ещё раз.');
+      return;
+    }
+    preview=null;logistics.replaceChildren();
+    const proposal=proposePower(plan,buildings,item=>dimensions(item,buildings),(item,items)=>positionIssue(item,items,buildings));
+    powerPreview=proposal;
+    if(proposal.added.length || proposal.upgrades.length) full=true;
+    const {before,result,added,upgrades}=proposal;
+    const status=(r)=>'Вне сети '+r.uncovered.length+' (расход '+r.uncoveredLoad+') · дефицит в сетях '+r.shortage;
+    const summary=el('p','','До: '+status(before)+'. После: '+status(result)+'.');
+    summary.setAttribute('role','status');
+    const actions=el('div','bp-tools');
+    powerPanel.replaceChildren(el('strong','','Предпросмотр электросети'),summary,
+      el('p','','Расчёт для электрического режима выбранных рецептов при номинальной мощности генераторов. Пунктиром показаны предлагаемые постройки.'));
+    const changes=el('ul');
+    for(const item of added) changes.append(el('li','',
+      (item.buildingId===pole?'Столб':'Генератор, ур. '+item.level)+' · X '+item.x+' / Z '+item.z));
+    for(const {from,item} of upgrades) changes.append(el('li','',
+      'Генератор · X '+item.x+' / Z '+item.z+' · ур. '+from+' → '+item.level));
+    if(changes.children.length) {
+      powerPanel.append(changes);
+      actions.append(button('Сохранить в черновик',()=>{
+        if(powerPreview!==proposal)return;
+        if(storedPlan!==readDraft()) {
+          refreshVisiblePlan();message('Черновик обновился. Запусти расчёт ещё раз.');return;
+        }
+        const byId=new Map(upgrades.map(({item})=>[item.instanceId,item]));
+        const items=[...plan.items.map(item=>byId.get(item.instanceId)||item),
+          ...added.map(item=>({...item,instanceId:crypto.randomUUID()}))];
+        if(!save({...plan,items}))return;
+        draw();message('Электросеть сохранена в локальном черновике.');
+      }));
+    } else {
+      powerPanel.append(el('p','',!result.demand?'Выбери рецепт с электрическим режимом.':
+        result.uncovered.length||result.shortage?'Подобрать дополнительные постройки в пределах карты и лимитов RV не удалось.':
+        'Для выбранных рецептов хватает покрытия и мощности.'));
+    }
+    actions.append(button('Закрыть предпросмотр',()=>{clearPowerPreview();draw();}));
+    powerPanel.append(actions);
+    message('');draw();
+  }
+  canvas.onclick=e=>{
+    if(e.target!==canvas||!full) return;
+    const target=point(e);full=false;focusOn(target);draw();
+  };
+  let dragBuilding='';
+  canvas.ondragover=e=>{if(dragBuilding)e.preventDefault();};
+  canvas.ondrop=e=>{e.preventDefault();if(dragBuilding)add(dragBuilding,point(e));dragBuilding='';};
+  function fitsCrew(rv) {
+    const excess=plan.workers.length-crewLimits[rv-1];
+    if(excess<=0)return true;
+    const warning='Для RV '+rv+' сначала убери из состава ещё '+excess+' анимо. Текущий план сохранён без изменений.';
+    message(warning);
+    window.alert(warning);
+    return false;
+  }
+  function drawHeader(){
+    bar.replaceChildren();
+    const tag=el('strong','bp-area','Основная область');
+    const rv=select('Уровень RV',Array.from({length:22},(_,i)=>[i+1,'RV '+(i+1)]),plan.rv,value=>{
+      const newRv=Number(value);
+      const invalid=plan.items.find(i=>buildings.get(i.buildingId).levels.find(l=>l.level===i.level).rv>newRv ||
+        count(buildings.get(i.buildingId))>buildings.get(i.buildingId).limits[newRv-1]);
+      if(invalid){message('Для RV '+newRv+' сначала убери или понизь «'+buildings.get(invalid.buildingId).name+'».');drawHeader();return;}
+      if(!fitsCrew(newRv)){drawHeader();return;}
+      plan.rv=newRv;message('');save();draw();
+    });
+    summary.textContent=(plan.example?'Пример RV 6':'Мой план')+' · Построек: '+plan.items.length;
+    const clear=button('Пустой план',()=>{
+      if((plan.items.length || plan.workers.length) && !confirm('Очистить карту и состав этого черновика?'))return;
+      delete plan.audit;delete plan.incumbents;plan.items=[];plan.workers=[];selected=null;center={x:0,z:0};message('');save();draw();
+    },'bp-clear');
+    const templates=button('Расстановки по RV',()=>templatePicker(plan.rv,catalog,(rv,items)=>{
+      if(!fitsCrew(rv))return false;
+      delete plan.audit;delete plan.incumbents;plan.rv=rv;plan.items=items;selected=items[0]?.instanceId;full=true;center={x:0,z:0};
+      save();draw();
+    }));
+    bar.append(tag,rv,summary,templates,snapshotButton(catalog,next=>{
+      if(next.workers.length>crewLimits[next.rv-1]) {
+        message('Состав в снимке превышает лимит RV. Черновик остался без изменений.');
+        return;
+      }
+      const previous=plan;
+      plan=next;
+      if(!save()){plan=previous;return;}
+      selected=plan.audit[0]?.match(/^№(\d+)/)?.[1] || plan.items[0]?.instanceId;
+      full=true;draw();message('Черновик сохранён по снимку.');
+    },message,(item,items)=>positionIssue(item,items,buildings)),clear);
+    bar.append(layoutFileControls(plan,catalog,(rv,items)=>{
+      if(!fitsCrew(rv))return false;
+      delete plan.audit;delete plan.incumbents;plan.rv=rv;plan.items=items;selected=items[0]?.instanceId;full=true;
+      message('Схема открыта.');save();draw();
+    },message,(item,items)=>positionIssue(item,items,buildings)));
+    controls.replaceChildren(el('strong','','Карта базы'));
+    const tools=el('div','bp-map-controls');
+    tools.append(button(full?'Приблизить':'Вся карта',()=>{
+      full=!full;const i=selectedItem();if(!full&&i)focusOn(i);draw();
+    }));
+    const powerButton=button('Подобрать электросеть',previewPower);
+    powerButton.disabled=plan.rv<12;
+    if(powerButton.disabled) powerButton.title='Электросеть доступна с RV 12';
+    tools.prepend(button('Подобрать места складов',previewStorage),powerButton);controls.append(tools);
+  }
+  function drawPanel(){
+    panel.replaceChildren();
+    const item=selectedItem();
+    const zone=coverage.get(item);
+    if(zone?.text) panel.append(el('p',zone.warning?'zone-alert':'zone-info',zone.text));
+    if(item?.powerPlan && item.recipeId && item.powerPlan.recipeId===item.recipeId) {
+      const power=item.powerPlan;
+      panel.append(el('p','bp-cycle','Расчёт при загрузке снимка · подключение через №'+power.node+' · расход '+power.cost+' · запас после подключения '+power.after));
+    }
+    if(item?.climatePlan) panel.append(el('p','bp-cycle','При загрузке снимка предложен перенос после завершения цикла. Расчётный коэффициент '+item.climatePlan.after));
+    if(item && plan.audit)panel.append(el('strong','','№'+item.instanceId));
+    if(!item){panel.append(el('h2','','Место для постройки'),el('p','muted','Добавь постройку из каталога ниже.'));return;}
+    const b=buildings.get(item.buildingId), l=b.levels.find(l=>l.level===item.level);
+    const top=el('div','bp-inspector-title');top.append(image(b),el('h2','',b.name));panel.append(top);
+    panel.append(el('p','muted',l.w+' × '+l.h+' · На базе '+count(b)+' из '+limit(b)));
+    panel.append(select('Уровень постройки',b.levels.map(l=>[l.level,l.level+' ур. · RV '+l.rv,l.rv>plan.rv]),item.level,value=>{
+      const lev=b.levels.find(l=>l.level===Number(value));if(!lev||lev.rv>plan.rv)return;
+      if(!update(item,{level:lev.level,recipeId:lev.recipes.includes(item.recipeId)?item.recipeId:lev.recipes[0]||''}))drawPanel();
+    }));
+    if(l.recipes.length) {
+      panel.append(select('Рецепт',[['','Без рецепта'],...l.recipes.map(id=>[id,recipes[id]?.name||id])],item.recipeId,id=>{
+        item.recipeId=id;save();draw();
+      }));
+      const recipe=recipes[item.recipeId];
+      if(recipe){
+        if(recipe.inputs.length)panel.append(el('p','bp-cycle','На цикл: '+qty(recipe.inputs)));
+        if(recipe.outputs.length){
+          panel.append(el('p','bp-cycle','Выпуск: '+qty(recipe.outputs)));
+          panel.append(button('Рассчитать выпуск',()=>window.dispatchEvent(new CustomEvent('aniimo-plan-product',{detail:{name:recipe.outputs[0][0],recipeId:item.recipeId,rv:plan.rv}}))));
+        }
+        const workers=el('div');panel.append(workers);renderRecipeWorkers(workers,item.recipeId,getBaseCandidates());
+      }
+    }
+    panel.append(manualPosition(item));
+    const actions=el('div','bp-tools');actions.append(button('Поворот '+item.rotation+'°',()=>update(item,{rotation:(item.rotation+90)%360})),
+      button('Убрать',()=>{plan.items=plan.items.filter(i=>i.instanceId!==selected);selected=plan.items[0]?.instanceId;message('');save();draw();},'bp-remove'));
+    panel.append(actions);
+  }
+  function palette(){
+    cards.replaceChildren();let visible=0;
+    for(const b of buildings.values()){
+      if(filter&&b.category!==filter||!b.name.toLocaleLowerCase('ru').includes(query.toLocaleLowerCase('ru')))continue;
+      visible++;
+      const available=plan.rv>=b.levels[0].rv&&count(b)<limit(b);
+      const card=button('',()=>add(b.id),'bp-catalog-item');
+      card.setAttribute('aria-label','Добавить '+b.name);card.disabled=!available;
+      card.append(image(b));const copy=el('span');copy.append(el('strong','',b.name),el('small','',b.levels[0].rv>plan.rv?'С RV '+b.levels[0].rv:count(b)+' / '+limit(b)+' на базе'));
+      card.append(copy);card.draggable=available;card.ondragstart=e=>{dragBuilding=b.id;e.dataTransfer.setData('text/plain',b.id);e.dataTransfer.effectAllowed='copy';};
+      card.ondragend=()=>{dragBuilding='';};cards.append(card);
+    }
+    if(!visible)cards.append(el('p','muted','Постройки не найдены.'));
+  }
+  const filters=el('div','bp-catalog-head');filters.append(el('h2','','Постройки'));
+  const search=el('input');search.type='search';search.placeholder='Поиск постройки';search.setAttribute('aria-label','Поиск постройки');search.oninput=()=>{query=search.value;palette();};
+  filters.append(search,select('Тип',[['','Все типы'],...Array.from(new Set(catalog.buildings.map(b=>b.category))).map(c=>[c,c])],'',v=>{filter=v;palette();}));
+  deck.append(filters,el('p','muted','Нажми на постройку или перетащи её на свободное место.'),cards);
+  function drawStaff(){
+    const candidates=getBaseCandidates();plan.workers=allowedWorkers(plan.workers,plan.incumbents);
+    staff.replaceChildren(el('h2','','Анимо на базе'));
+    const crew=el('div','crew');
+    staff.append(crew);
+    const original=readDraft();
+    if(original===undefined) {
+      crew.textContent='Хранилище браузера недоступно. Можно изучить карту, но изменения не сохранятся.';
+      return;
+    }
+    if(plan.audit) crew.textContent='Сравнение при загрузке снимка · '+plan.audit.join(' · ');
+    else drawCrew(crew,plan,buildings,ids=>{
+      if(ids.length>crewLimits[plan.rv-1] || original!==readDraft() || allowedWorkers(ids).length!==ids.length) {
+        refreshVisiblePlan();
+        staff.prepend(el('p','','Данные изменились. Проверь обновлённый подбор.'));
+        return;
+      }
+      const previous=plan.workers;
+      plan.workers=ids;
+      if(!save()) {
+        plan.workers=previous;
+        staff.prepend(el('p','','Не удалось сохранить состав.'));
+        return;
+      }
+      drawStaff();
+      staff.prepend(el('p','','Состав сохранён в черновике · '+ids.length));
+    });
+    for(const id of plan.workers) {
+      const pet=getOwnedAniimo().find(p=>p.id===id);if(!pet)continue;
+      const row=el('div','bp-worker');row.append(el('span','',pet.name+' · '+pet.id.slice(-6)+(pet.skills?' · '+pet.skills:'')),button('Убрать',()=>{plan.workers=plan.workers.filter(v=>v!==id);save();draw();}));staff.append(row);
+    }
+    const available=candidates.filter(p=>!plan.workers.includes(p.id));
+    if(plan.workers.length>=crewLimits[plan.rv-1]) {
+      if(plan.workers.length)staff.append(el('p','muted','Состав заполнен · '+plan.workers.length+' из '+crewLimits[plan.rv-1]));
+      return;
+    }
+    if(available.length)staff.append(select('Добавить в состав',[['','Выбери анимо'],...available.map(p=>[p.id,p.name+' · '+(p.skills||'Навыки не указаны')])],'',id=>{
+      if(!id||plan.workers.length>=crewLimits[plan.rv-1]||plan.workers.includes(id)||!getBaseCandidates().some(p=>p.id===id))return;
+      plan.workers.push(id);save();draw();
+    }));
+    else {
+      const hint=el('p','muted',plan.workers.length?'Все доступные анимо добавлены. ':'Добавь анимо в свою коллекцию. ');
+      const link=el('a','','Открыть коллекцию');link.href='#roster';hint.append(link);staff.append(hint);
+    }
+  }
+  function draw(){drawHeader();drawMap();drawPanel();palette();drawStaff();}
+  refreshVisiblePlan=()=>{
+    if(!root.isConnected){refreshVisiblePlan=undefined;return;}
+    preview=null;logistics.replaceChildren();clearPowerPreview();plan=getBasePlan();
+    storedPlan=readDraft();plan.items=validItems(plan.items);
+    if(!selectedItem())selected=plan.items[0]?.instanceId;
+    draw();
+  };
+  if(facilityId && selectedItem())focusOn(selectedItem());
+  draw();
+}

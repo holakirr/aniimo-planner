@@ -1,0 +1,8 @@
+.bp-power:empty{display:none}
+.bp-power{display:grid;gap:.45rem;padding:.7rem .8rem;background:#f2ecfc;color:#30204e}
+.bp-power p,.bp-power ul{margin:0}
+.bp-power ul{padding-inline-start:1.3rem}
+.bp-power .bp-tools{gap:.4rem}
+.bp-power-ghost{position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);z-index:4;
+  outline:2px dashed #6735bc;background:#e8d9ff;color:#30204e;border-radius:3px;pointer-events:none}
+.bp-power-ghost img{max-width:100%;max-height:100%;min-width:0;min-height:0;object-fit:contain}

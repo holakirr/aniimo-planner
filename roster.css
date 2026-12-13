@@ -1,0 +1,39 @@
+.roster {display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}
+.roster-tabs, .roster-filters {display:flex;flex-wrap:wrap;gap:.6rem;align-items:end}
+.roster-field {display:grid;gap:.28rem;font-size:.88rem;font-weight:650}
+.roster-field input,.roster-field select {font-weight:500;min-height:40px}
+.roster-filters .roster-field:first-child {flex:1;min-width:170px}
+.roster-status:empty {display:none}
+.roster-status {color:var(--green);font-weight:600}
+.roster-count {margin:0 0 .6rem}
+.pet-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,245px),1fr));gap:.8rem}
+.pet-card {display:grid;grid-template-columns:76px minmax(0,1fr);align-content:start;align-items:center;gap:.6rem .8rem;padding:.95rem;background:var(--cream);border:1px solid var(--line);border-radius:16px}
+.pet-art {width:76px;aspect-ratio:1;border-radius:20px;background:#e6eee0;display:grid;place-items:center}
+.pet-art img {width:100%;height:100%;object-fit:contain}
+.pet-initial {font-weight:800;font-size:1.75rem}
+.pet-card h3,.pet-card p {margin:0;overflow-wrap:anywhere}
+.pet-copy h3 {font-size:1.08rem}
+.pet-copy p,.pet-facts p {font-size:.85rem}
+.pet-facts,.pet-actions {grid-column:span 2}
+.pet-elements {font-weight:700;color:var(--green)}
+.pet-actions {display:flex;flex-wrap:wrap;gap:.35rem}
+.pet-actions button {font-size:.81rem}
+.pet-actions button:first-child {background:#dceee2;border-color:#c3dfca}
+.pet-more {margin-top:1rem}
+.roster-table-wrap {overflow:auto}
+.roster-table {width:100%;border-collapse:collapse;background:var(--cream)}
+.roster-table th,.roster-table td {text-align:left;padding:.6rem;border-bottom:1px solid var(--line)}
+.roster-table th img {width:76px;height:76px;object-fit:contain}
+.roster-table th strong,.roster-table th small {display:block}
+.roster-table thead th {vertical-align:bottom}
+.roster-table thead button {font-size:.78rem;margin-top:.4rem}
+.roster-dialog {width:min(420px,95vw);max-height:90dvh;border:1px solid var(--line);border-radius:18px;padding:1.3rem;background:var(--cream);color:var(--ink)}
+.roster-dialog::backdrop {background:#0b241dcc}
+.roster-dialog form {display:grid;gap:.8rem}
+.roster-dialog h2,.roster-dialog p {margin:0}
+.roster-dialog .reserve-check {display:flex;align-items:center;gap:.35rem;font-weight:650}
+@media(max-width:500px){.roster-tabs button {font-size:.85rem}.roster-filters label {flex:1}.roster-table th,.roster-table td{padding:.35rem}.roster-table thead th {min-width:6.5rem}}
+.pet-individual-details summary {cursor:pointer;font-weight:650}
+.pet-individual-details .roster-field {margin-top:.55rem}
+.roster-comparison-note {margin:0 0 .75rem;max-width:65ch}
+.roster-table th,.roster-table td {overflow-wrap:anywhere}
