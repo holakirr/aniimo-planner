@@ -4,7 +4,8 @@ import {proposePower,pole} from './power.js';
 import {snapshotButton} from './improve.js';
 import {drawCrew,limits as crewLimits} from './crew.js';
 import {getOwnedAniimo,getBaseCandidates} from './roster.js';
-import {renderRecipeWorkers} from './staffing.js';
+import {drawPins,validPins} from './pins.js';
+import {getJobs,renderRecipeWorkers} from './staffing.js';
 import {layoutFileControls,importLimit} from './layout-file.js';
 import {templatePicker} from './rv-layout.js';
 import {planStorage,showStoragePreview} from './logistics.js';
@@ -38,7 +39,7 @@ export function getBasePlan() {
   try {
     const saved=JSON.parse(localStorage.getItem(key));
     if (saved?.version===1 && Array.isArray(saved.items) && Array.isArray(saved.workers) &&
-        Number.isInteger(saved.rv) && saved.rv>=1 && saved.rv<=22) {
+        Number.isInteger(saved.rv) && saved.rv>=1 && saved.rv<=crewLimits.length) {
       return {...saved,workers:allowedWorkers(saved.workers,saved.incumbents)};
     }
   } catch {}
@@ -56,7 +57,7 @@ function pruneWorkers() {
   if (!Array.isArray(stored?.workers)) return;
   const valid=allowedWorkers(stored.workers,stored.incumbents);
   if(valid.length!==stored.workers.length) {
-    try {localStorage.setItem(key,JSON.stringify({...stored,workers:valid}));} catch {}
+    try {localStorage.setItem(key,JSON.stringify({...stored,workers:valid,pins:Object.fromEntries(Object.entries(stored.pins||{}).filter(([,id])=>valid.includes(id)))}));} catch {}
   }
 }
 function refreshCollection() {
@@ -113,10 +114,11 @@ export function positionIssue(item, all, buildings) {
 function qty(list) {return list.map(([name,n])=>name+' × '+n).join(', ');}
 const snap=n=>Math.round(n*4)/4;
 export async function renderBase(root,{facilityId}={}) {
-  const catalog=await loadCatalog(), buildings=new Map(catalog.buildings.map(b=>[b.id,b])), recipes=catalog.recipes;
+  const [catalog,jobs]=await Promise.all([loadCatalog(),getJobs()]), buildings=new Map(catalog.buildings.map(b=>[b.id,b])), recipes=catalog.recipes;
   let plan=getBasePlan(), selected, filter='', query='', full=Boolean(plan.audit && !facilityId), center={x:0,z:0};
   const validItems=items=>items.filter(item=>dimensions(item,buildings) && Number.isFinite(item.x) && Number.isFinite(item.z));
   plan.items=validItems(plan.items);
+  plan.pins=validPins(plan,getOwnedAniimo(),jobs);
   const readDraft=()=>{try{return localStorage.getItem(key);}catch{return undefined;}};
   let storedPlan=readDraft();
   selected=plan.items.find(item=>item.instanceId===facilityId)?.instanceId || plan.items.find(item=>item.buildingId==='1020010')?.instanceId || plan.items[0]?.instanceId;
@@ -155,6 +157,7 @@ export async function renderBase(root,{facilityId}={}) {
       drawMap();
     }
     const saved={...next,example:false,workers:allowedWorkers(next.workers,next.incumbents)};
+    saved.pins=validPins(saved,getOwnedAniimo(),jobs);
     try {
       const serialized=JSON.stringify(saved);
       localStorage.setItem(key,serialized);
@@ -178,6 +181,9 @@ export async function renderBase(root,{facilityId}={}) {
   function selectItem(id) {selected=id;draw();}
   function update(item, values) {
     const next={...item,...values};
+    if(plan.pins?.[item.instanceId] && next.recipeId!==item.recipeId) {
+      message('Сначала сними закрепление в разделе «Анимо на базе».');return false;
+    }
     const issue=positionIssue(next,plan.items,buildings);
     if(issue) {message(issue);return false;}
     Object.assign(item,values);message('');save();draw();return true;
@@ -347,9 +353,10 @@ export async function renderBase(root,{facilityId}={}) {
     } else {
       powerPanel.append(el('p','',!result.demand?'Выбери рецепт с электрическим режимом.':
         result.uncovered.length||result.shortage?'Подобрать дополнительные постройки в пределах карты и лимитов RV не удалось.':
-        'Для выбранных рецептов хватает покрытия и мощности.'));
+        'Для учтённых рецептов хватает покрытия и мощности.'));
     }
     actions.append(button('Закрыть предпросмотр',()=>{clearPowerPreview();draw();}));
+    if (plan.rv>=22) powerPanel.append(el('p','muted','Для новых уровней построек второго сезона расход ещё не подтверждён. Итог по сети учитывает только известные режимы.'));
     powerPanel.append(actions);
     message('');draw();
   }
@@ -371,7 +378,7 @@ export async function renderBase(root,{facilityId}={}) {
   function drawHeader(){
     bar.replaceChildren();
     const tag=el('strong','bp-area','Основная область');
-    const rv=select('Уровень RV',Array.from({length:22},(_,i)=>[i+1,'RV '+(i+1)]),plan.rv,value=>{
+    const rv=select('Уровень RV',Array.from({length:crewLimits.length},(_,i)=>[i+1,'RV '+(i+1)]),plan.rv,value=>{
       const newRv=Number(value);
       const invalid=plan.items.find(i=>buildings.get(i.buildingId).levels.find(l=>l.level===i.level).rv>newRv ||
         count(buildings.get(i.buildingId))>importLimit(buildings.get(i.buildingId),newRv));
@@ -448,6 +455,7 @@ export async function renderBase(root,{facilityId}={}) {
     }));
     if(l.recipes.length) {
       panel.append(select('Рецепт',[['','Без рецепта'],...l.recipes.map(id=>[id,recipes[id]?.name||id])],item.recipeId,id=>{
+        if(plan.pins?.[item.instanceId]) {message('Сначала сними закрепление в разделе «Анимо на базе».');drawPanel();return;}
         item.recipeId=id;save();draw();
       }));
       const recipe=recipes[item.recipeId];
@@ -457,12 +465,13 @@ export async function renderBase(root,{facilityId}={}) {
           panel.append(el('p','bp-cycle','Выпуск: '+qty(recipe.outputs)));
           panel.append(button('Рассчитать выпуск',()=>window.dispatchEvent(new CustomEvent('aniimo-plan-product',{detail:{name:recipe.outputs[0][0],recipeId:item.recipeId,rv:plan.rv}}))));
         }
-        const workers=el('div');panel.append(workers);renderRecipeWorkers(workers,item.recipeId,getBaseCandidates());
+        const workers=el('div');panel.append(workers);const assigned=new Set(Object.values(plan.pins||{}));
+        renderRecipeWorkers(workers,item.recipeId,getBaseCandidates().filter(p=>!assigned.has(p.id)||plan.pins[item.instanceId]===p.id),assigned);
       }
     }
     panel.append(manualPosition(item));
     const actions=el('div','bp-tools');actions.append(button('Поворот '+item.rotation+'°',()=>update(item,{rotation:(item.rotation+90)%360})),
-      button('Убрать',()=>{plan.items=plan.items.filter(i=>i.instanceId!==selected);selected=plan.items[0]?.instanceId;message('');save();draw();},'bp-remove'));
+      button('Убрать',()=>{if(plan.pins?.[selected]){message('Сначала сними закрепление в разделе «Анимо на базе».');return;}plan.items=plan.items.filter(i=>i.instanceId!==selected);selected=plan.items[0]?.instanceId;message('');save();draw();},'bp-remove'));
     panel.append(actions);
   }
   function palette(){
@@ -487,12 +496,25 @@ export async function renderBase(root,{facilityId}={}) {
     const candidates=getBaseCandidates();plan.workers=allowedWorkers(plan.workers,plan.incumbents);
     staff.replaceChildren(el('h2','','Анимо на базе'));
     const crew=el('div','crew');
-    staff.append(crew);
+    const pinsBox=el('div');
+    staff.append(pinsBox,crew);
     const original=readDraft();
     if(original===undefined) {
       crew.textContent='Хранилище браузера недоступно. Можно изучить карту, но изменения не сохранятся.';
       return;
     }
+    drawPins(pinsBox,plan,getOwnedAniimo(),buildings,jobs,pins=>{
+      if(!pinsBox.isConnected || readDraft()!==storedPlan)return false;
+      const next={...plan,pins};
+      if(Object.keys(validPins(next,getOwnedAniimo(),jobs)).length!==Object.keys(pins).length)return false;
+      if(!save(next))return false;
+      drawPanel();drawStaff();
+      const panel=staff.querySelector('.pins-panel');
+      panel.open=true;
+      panel.querySelector('summary').focus({preventScroll:true});
+      return true;
+    });
+    if(plan.rv>=23) staff.append(el('p','muted','Сезон 2 · лимит состава по сезонным справочникам — '+crewLimits[plan.rv-1]+'. В карточке повышения может быть указано 47.'));
     if(plan.audit) crew.textContent='Сравнение при загрузке снимка · '+plan.audit.join(' · ');
     else drawCrew(crew,plan,buildings,ids=>{
       if(ids.length>crewLimits[plan.rv-1] || original!==readDraft() || allowedWorkers(ids).length!==ids.length) {
@@ -512,7 +534,7 @@ export async function renderBase(root,{facilityId}={}) {
     });
     for(const id of plan.workers) {
       const pet=getOwnedAniimo().find(p=>p.id===id);if(!pet)continue;
-      const row=el('div','bp-worker');row.append(el('span','',pet.name+' · '+pet.id.slice(-6)+(pet.skills?' · '+pet.skills:'')),button('Убрать',()=>{plan.workers=plan.workers.filter(v=>v!==id);save();draw();}));staff.append(row);
+      const row=el('div','bp-worker');row.append(el('span','',pet.name+' · '+pet.id.slice(-6)+(pet.skills?' · '+pet.skills:'')),button('Убрать',()=>{if(Object.values(plan.pins||{}).includes(id)){staff.prepend(el('p','','Сначала сними закрепление этого анимо.'));return;}plan.workers=plan.workers.filter(v=>v!==id);save();draw();}));staff.append(row);
     }
     const available=candidates.filter(p=>!plan.workers.includes(p.id));
     if(plan.workers.length>=crewLimits[plan.rv-1]) {
@@ -532,7 +554,7 @@ export async function renderBase(root,{facilityId}={}) {
   refreshVisiblePlan=()=>{
     if(!root.isConnected){refreshVisiblePlan=undefined;return;}
     preview=null;logistics.replaceChildren();clearPowerPreview();plan=getBasePlan();
-    storedPlan=readDraft();plan.items=validItems(plan.items);
+    storedPlan=readDraft();plan.items=validItems(plan.items);plan.pins=validPins(plan,getOwnedAniimo(),jobs);
     if(!selectedItem())selected=plan.items[0]?.instanceId;
     draw();
   };

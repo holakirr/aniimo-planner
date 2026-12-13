@@ -2,7 +2,7 @@ import {renderCompareMaps} from './compare-map.js';
 import {getJobs} from './staffing.js';
 import {getOwnedAniimo,getCatalogCandidates,getBaseCandidates} from './roster.js';
 import {hasWorkTalent} from './roster-recommendations.js';
-import {limits,recommend} from './crew.js';
+import {limits} from './crew.js';
 import {calculatePower} from './power.js';
 
 const goals = [
@@ -31,7 +31,7 @@ function section(root,title,lines,open=false){
   root.append(details);
 }
 const coords=p=>'X '+p.x+' / Z '+p.z;
-function compare(plan,next,ctx){
+function compare(plan,next,ctx,crewMatcher){
   const previous=new Map(plan.items.map(p=>[p.instanceId,p]));
   const moves=[],recipes=[];
   const recipe=id=>ctx.catalog.recipes[id]?.name||'без рецепта';
@@ -64,7 +64,8 @@ function compare(plan,next,ctx){
   const selected=new Set(next.workers);
   const roles=new Map();
   if(joined.length){
-    for(const {pet,role} of recommend(next,ctx.jobs,ctx.buildings,ctx.candidates.filter(p=>selected.has(p.id)))){
+    const pool=new Map(ctx.candidates.filter(p=>selected.has(p.id)).map(p=>[p.id,p]));
+    for(const {pet,role} of crewMatcher(next,ctx,pool).match(next,[...pool.values()])){
       if(!pet)continue;
       const bonus=hasWorkTalent(pet,role.talent)?' · '+role.talent:'';
       roles.set(pet.id,role.label+' · '+role.skill+' '+pet.work[role.skill]+bonus);
@@ -84,7 +85,7 @@ function compare(plan,next,ctx){
 }
 
 export async function optimize(plan,ctx){
-  const [{optimizeRecipes},{optimizeLayout},{optimizeCrew}]=await Promise.all([
+  const [{optimizeRecipes},{optimizeLayout},{optimizeCrew,crewMatcher}]=await Promise.all([
     import('./optimize-recipes.js'),import('./optimize-layout.js'),import('./optimize-crew.js')
   ]);
   ctx={...ctx,originalPlan:plan};
@@ -97,7 +98,7 @@ export async function optimize(plan,ctx){
   next.workers=ctx.demo?plan.workers.slice():crew.workers;
   if(next.workers.length>limits[plan.rv-1]||new Set(next.workers).size!==next.workers.length||
     next.workers.some(id=>!ctx.candidates.some(p=>p.id===id)&&!plan.workers.includes(id)))throw Error('Проверь доступность анимо.');
-  const diff=compare(plan,next,ctx);
+  const diff=compare(plan,next,ctx,crewMatcher);
   layout.metrics=layout.metrics.filter(m=>!['Переносы','Электроподключение','Дефицит мощности'].includes(m.label));
   recipes.metrics=recipes.metrics.filter(m=>m.label!=='Смены рецепта');
   if(ctx.demo)crew.metrics=[];
@@ -118,7 +119,7 @@ export function openOptimizer(plan,context,commit){
   const goal=node('select'),product=node('select');
   const goalLabel=node('label','Цель'),productLabel=node('label','Продукт');
   for(const [key,name] of goals)goal.add(new Option(name,key));
-  goal.querySelector('[value=rv]').disabled=plan.rv>=22;
+  goal.querySelector('[value=rv]').disabled=plan.rv>=limits.length;
   goalLabel.append(goal);productLabel.append(product);productLabel.hidden=true;
   fields.append(goalLabel,productLabel);
   const run=button('Рассчитать',calculate,'primary'),save=button('Сохранить в черновик',apply,'primary');

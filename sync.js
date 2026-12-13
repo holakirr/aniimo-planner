@@ -48,7 +48,7 @@ function snapshot(data,ctx,notes) {
     stock['1010']=coins;
   }
   if (!hasMap) return {pets,stock};
-  check(data.objects.length<=20000 && Number.isInteger(data.rv) && data.rv>=1 && data.rv<=22,'Поддерживаются снимки базы RV 1–22.');
+  check(data.objects.length<=20000 && Number.isInteger(data.rv) && data.rv>=1 && data.rv<=limits.length,'Поддерживаются снимки базы RV 1–25.');
   const items=[], ids=new Set(),counts=new Map();
   let unknown=0,other=0;
   for (const obj of data.objects) {

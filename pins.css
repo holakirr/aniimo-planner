@@ -1,0 +1,39 @@
+.pins-panel {
+  min-width: 0;
+  border: 1px solid var(--line, #d7e3d5);
+  border-radius: 12px;
+  background: #f2f6ef;
+}
+.pins-panel summary {
+  padding: .7rem .85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pins-content {
+  display: grid;
+  gap: .55rem;
+  padding: 0 .85rem .85rem;
+}
+.pins-content p {margin: 0}
+.pins-intro,.pins-row small {color: var(--muted, #52635a)}
+.pins-status:empty {display: none}
+.pins-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr));
+  gap: .55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pins-list[hidden] {display: none}
+.pins-row {
+  min-width: 0;
+  padding: .55rem .65rem;
+  border: 1px solid var(--line, #d7e3d5);
+  border-radius: 9px;
+  background: var(--cream, #fcfdf8);
+}
+.pins-field {display: grid; gap: .3rem; min-width: 0}
+.pins-field strong {font-size: .88rem; overflow-wrap: anywhere}
+.pins-field select {width: 100%; min-width: 0; min-height: 44px}
+.pins-panel :focus-visible {outline: 2px solid #94550e; outline-offset: 3px}

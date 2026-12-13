@@ -7,7 +7,7 @@ const distance = (a,b) => Math.abs(a.x-b.x)+Math.abs(a.z-b.z);
 
 function productionList(rv,catalog) {
   const result=[];
-  for(const id of [field,forest,mine,well,bench,furnace,store]) {
+  for(const id of [field,forest,mine,well,bench,furnace,store,...(rv>=23?['1010007']:[])]) {
     const b=catalog.buildings.find(b=>b.id===id);
     const levels=b.levels.filter(l=>l.rv<=rv);
     if(!levels.length) continue;
@@ -23,7 +23,7 @@ function productionList(rv,catalog) {
     }
     for(let i=0;i<limit;i++) {
       const recipeId=processing?recipes[i%recipes.length]:best;
-      const level=id===field && rv>=21?top:levels.find(l=>!recipeId||l.recipes.includes(recipeId));
+      const level=(id===field && rv>=21 || id===forest && rv>=23)?top:levels.find(l=>!recipeId||l.recipes.includes(recipeId));
       result.push({buildingId:id,level:level.level,recipeId,w:level.w,h:level.h,rotation:0});
     }
   }
@@ -119,7 +119,7 @@ export function templatePicker(currentRv,catalog,apply) {
   document.body.append(box);
   const selector=box.querySelector('select'), map=box.querySelector('.rv-layout-preview');
   const body=box.querySelector('.rv-layout-details'), accept=box.querySelector('.primary');
-  for(let i=1;i<=22;i++) selector.add(new Option('RV '+i,i,i===currentRv,i===currentRv));
+  for(let i=1;i<=catalog.buildings.find(b=>b.id===field).limits.length;i++) selector.add(new Option('RV '+i,i,i===currentRv,i===currentRv));
   const lookup=new Map(catalog.buildings.map(b=>[b.id,b]));
   let selection,progression;
   function show() {
@@ -130,13 +130,14 @@ export function templatePicker(currentRv,catalog,apply) {
     body.replaceChildren();
     drawLayoutPreview(map, placed, lookup);
     function line(tag,content) {const node=document.createElement(tag);node.textContent=content;body.append(node);}
-    line('h3',goal?'Подготовка к RV '+(rv+1):'RV 22 · Запас древесины и руды');
+    line('h3',goal?'Подготовка к RV '+(rv+1):'RV '+rv+' · Запас древесины и руды');
     line('p',[...new Set(placed.map(p=>p.buildingId))].map(id=>lookup.get(id).name+' × '+placed.filter(p=>p.buildingId===id).length).join(' · '));
     if(mean!==null) line('p','Среднее расстояние от производства до склада по осям карты — '+mean.toLocaleString('ru-RU',{maximumFractionDigits:2})+' клетки.');
     if(goal) {
       line('p','Для повышения нужны '+Object.entries(goal.needs).map(([id,n])=>progression.items[id].name+' × '+n.toLocaleString('ru-RU')).join(', ')+'.');
       line('p',goal.conditions.join(' '));
     }
+    if(rv>=23) line('p','В план включены лесные массивы 7-го уровня и две цветочные ветряные мельницы. Лимиты состава взяты из сезонных справочников.');
     if(rv===1) line('p','Лесной массив откроется на RV 2. Для первого повышения понадобятся 3 деревянных бруска из запасов или другого источника.');
     line('p','На полях посеяна пшеница. Культуру можно сменить в черновике. Лес рассчитан на обычную температуру и работу без солнечных ламп. Среди подходящих рецептов леса и шахт выбраны варианты с наибольшим выходом брусков и песка за цикл. Скорость работников, электросеть и комфорт проверь для своей базы.');
     line('small','Замена затронет только постройки и рецепты в местном черновике. Текущий состав анимо сохранится.');

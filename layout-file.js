@@ -1,3 +1,4 @@
+import {limits} from './crew.js';
 import {openLayoutLibrary, showLayoutConfirmation} from './library.js';
 
 const format = 'aniimo-companion-layout';
@@ -19,7 +20,7 @@ export function importLimit(building,rv) {
 
 function readLayout(data, catalog, positionIssue) {
   if (data?.format !== format || data.version !== 1 || !Number.isInteger(data.rv)
-      || data.rv < 1 || data.rv > 22 || !Array.isArray(data.items) || data.items.length > 2000) {
+      || data.rv < 1 || data.rv > limits.length || !Array.isArray(data.items) || data.items.length > 2000) {
     throw new Error('Не удалось прочитать схему. Проверь её формат и уровень RV.');
   }
   const counts = new Map();

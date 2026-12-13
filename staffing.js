@@ -48,7 +48,7 @@ function getRecipeBuildings() {
 }
 
 const active = new WeakMap();
-export async function renderRecipeWorkers(container, recipeId, candidates) {
+export async function renderRecipeWorkers(container, recipeId, candidates, assigned=new Set()) {
   const request = {};
   active.set(container, request);
   container.replaceChildren();
@@ -64,7 +64,8 @@ export async function renderRecipeWorkers(container, recipeId, candidates) {
   if (!ids?.length) return;
   if (active.get(container) !== request) return;
   const tasks = [...ids.map(id => data.tasks[id]), ['Доставка на склад', carrying, 1]];
-  const needsCatalog = tasks.some(([, skill, minimum]) => !eligibleWorkers(candidates, skill, minimum).length);
+  const available=skill=>skill===carrying?candidates.filter(p=>!assigned.has(p.id)):candidates;
+  const needsCatalog = tasks.some(([, skill, minimum]) => !eligibleWorkers(available(skill), skill, minimum).length);
   const [buildings, catalog] = await Promise.all([
     getRecipeBuildings(),
     needsCatalog ? getCatalogCandidates().catch(() => null) : null,
@@ -80,7 +81,7 @@ export async function renderRecipeWorkers(container, recipeId, candidates) {
     const row = document.createElement('li');
     row.append(el('strong',label), el('small',skill + ' · от ур. ' + minimum));
     const taskTalent = skill === carrying ? undefined : talent;
-    const eligible = eligibleWorkers(candidates, skill, minimum, taskTalent);
+    const eligible = eligibleWorkers(available(skill), skill, minimum, taskTalent);
     const suggestions = eligible.length ? eligible : eligibleWorkers(catalog ?? [], skill, minimum);
     const names = suggestions.slice(0, 3).map(pet => {
       const label = eligible.length ? pet.name + ' · ' + pet.id.slice(-6) : pet.name + ' · ' + pet.variant;
@@ -88,7 +89,7 @@ export async function renderRecipeWorkers(container, recipeId, candidates) {
       return label + ' (' + workRank(pet, skill) + bonus + ')';
     });
     const text = eligible.length ? names.join(', ') : names.length
-      ? 'В коллекции нет подходящих. Формы из каталога: ' + names.join(', ')
+      ? 'Нет свободных кандидатов. Формы из каталога: ' + names.join(', ')
       : catalog ? 'Нет доступных кандидатов с таким навыком.' : 'Не удалось загрузить формы из каталога.';
     row.append(el('span', text));
     list.append(row);

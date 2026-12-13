@@ -1,3 +1,4 @@
+import {validPins} from './pins.js';
 import {analyzeCrew} from './analytics-crew.js';
 import {canSelectRecipe} from './optimize-recipes.js';
 import {cycleTimers, cycleWorkloads, homeCoinPrices} from './production-data.js';
@@ -76,6 +77,7 @@ export function optimizeProfit(plan, ctx) {
   const unchanged = note => ({items: original, notes: [note]});
   if (!original.length) return unchanged('Добавь производственные постройки, чтобы сравнить рецепты.');
 
+  const pins = validPins(plan, ctx.owned ?? [], ctx.jobs);
   const hasJobData = recipeId => {
     if (!plan.workers.length) return true;
     const tasks = ctx.jobs?.recipes?.[recipeId];
@@ -104,7 +106,7 @@ export function optimizeProfit(plan, ctx) {
   for (let round = 0; round < 3 && remaining > 0; round++) {
     const ranks = estimates({...plan, items}, ctx);
     const choices = items.flatMap((item, index) => {
-      if (changed.has(index) || ctx.blocked?.has(item.instanceId)) return [];
+      if (changed.has(index) || Object.hasOwn(pins, item.instanceId) || ctx.blocked?.has(item.instanceId)) return [];
       if (item.recipeId && !best.blocked.has(item.instanceId) &&
         (!measured(best.rows.get(item.instanceId), item.recipeId) || !hasJobData(item.recipeId))) return [];
       const level = buildings.get(item.buildingId)?.levels.find(level => level.level === item.level && level.rv <= plan.rv);

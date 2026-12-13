@@ -1,3 +1,4 @@
+import {validPins} from './pins.js';
 import {canWorkAtBase, carrying, workRank} from './roster-recommendations.js';
 
 function requirements(recipeId, jobs) {
@@ -10,11 +11,11 @@ function requirements(recipeId, jobs) {
   return [...skills];
 }
 
-function allocate(stations, workers, demand, reservedCarrier) {
+function allocate(stations, workers, pinnedIds, demand, reservedCarrier) {
   const used = new Set(reservedCarrier ? [reservedCarrier] : []);
   const production = new Set();
   const blocked = new Set();
-  for (const {item, stages} of stations) {
+  for (const {item, stages, pinned} of stations) {
     const pending = new Set(stages);
     const team = new Set();
     while (pending.size) {
@@ -37,12 +38,13 @@ function allocate(stations, workers, demand, reservedCarrier) {
       blocked.add(item.instanceId);
       continue;
     }
+    if (pinned) production.add(pinned);
     for (const worker of team) {
       used.add(worker);
       production.add(worker);
     }
   }
-  const carriers = workers.filter(worker => !production.has(worker) && workRank(worker, carrying) > 0).length;
+  const carriers = workers.filter(worker => !pinnedIds.has(worker.id) && !production.has(worker) && workRank(worker, carrying) > 0).length;
   return {blocked, assigned: production.size, carriers};
 }
 
@@ -62,6 +64,10 @@ export function analyzeCrew(plan, ctx) {
       + '. Учитываются доступные анимо из коллекции вне боевого резерва.');
   }
 
+  const pins = validPins(plan, workers, ctx.jobs);
+  const pinnedIds = new Set(Object.values(pins));
+  const byId = new Map(workers.map(pet => [pet.id, pet]));
+  const free = workers.filter(pet => !pinnedIds.has(pet.id));
   const stations = [];
   let unknown = 0;
   let missingSkill = 0;
@@ -72,10 +78,12 @@ export function analyzeCrew(plan, ctx) {
       unknown++;
       continue;
     }
-    const stages = required.map(([skill, minimum]) => ({
-      eligible: workers.filter(worker => workRank(worker, skill) >= minimum),
+    const pinned = byId.get(pins[item.instanceId]);
+    const remaining = required.filter(([skill, minimum]) => !pinned || workRank(pinned, skill) < minimum);
+    const stages = remaining.map(([skill, minimum]) => ({
+      eligible: free.filter(worker => workRank(worker, skill) >= minimum),
     }));
-    const missing = stages.flatMap((stage, index) => stage.eligible.length ? [] : [required[index]]);
+    const missing = stages.flatMap((stage, index) => stage.eligible.length ? [] : [remaining[index]]);
     if (missing.length) {
       blocked.add(item.instanceId);
       missingSkill++;
@@ -86,7 +94,7 @@ export function analyzeCrew(plan, ctx) {
       }
       continue;
     }
-    stations.push({item, stages, scarcity: Math.min(...stages.map(stage => stage.eligible.length))});
+    stations.push({item, stages, pinned, scarcity: Math.min(...stages.map(stage => stage.eligible.length))});
   }
   if (unknown) notes.push('Для ' + unknown + ' построек с выбранным рецептом нет данных о навыках. Ограничение составом для них не рассчитано.');
   if (missingSkill > 3) notes.push('Ещё построек без нужного навыка: ' + (missingSkill - 3) + '.');
@@ -101,10 +109,10 @@ export function analyzeCrew(plan, ctx) {
       for (const worker of eligible) demand.set(worker, demand.get(worker) + 1);
     }
   }
-  const reserve = workers.filter(worker => workRank(worker, carrying) > 0)
+  const reserve = free.filter(worker => workRank(worker, carrying) > 0)
     .sort((a, b) => demand.get(a) - demand.get(b) || workRank(b, carrying) - workRank(a, carrying))[0];
-  const options = [allocate(scarce, workers, demand), allocate(simple, workers, demand)];
-  if (reserve) options.push(allocate(scarce, workers, demand, reserve), allocate(simple, workers, demand, reserve));
+  const options = [allocate(scarce, workers, pinnedIds, demand), allocate(simple, workers, pinnedIds, demand)];
+  if (reserve) options.push(allocate(scarce, workers, pinnedIds, demand, reserve), allocate(simple, workers, pinnedIds, demand, reserve));
   const best = options.reduce((a, b) => {
     const difference = a.blocked.size - b.blocked.size || Number(b.carriers > 0) - Number(a.carriers > 0)
       || b.carriers - a.carriers || a.assigned - b.assigned;
@@ -115,6 +123,7 @@ export function analyzeCrew(plan, ctx) {
     notes.push('Построек без полного состава при одновременной работе: ' + best.blocked.size
       + '. Подходящие анимо заняты на других постройках.');
   }
+  if (pinnedIds.size) notes.push('Закреплённые анимо работают только на своих постройках: ' + pinnedIds.size + '.');
   if (stations.length && !best.carriers) {
     notes.push('Свободных переносчиков нет. Доставка может стать узким местом. Её скорость в модели не рассчитана.');
   }

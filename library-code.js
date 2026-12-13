@@ -10,6 +10,9 @@ export function encodeLayoutCode({rv, items}) {
 
 export function decodeLayoutCode(value) {
   const code = value.trim();
+  if (/^[A-Za-z0-9]{8}$/.test(code)) {
+    throw new Error('Похоже на код из игры. Введи его в Aniimo. Здесь можно открыть только схему планировщика с префиксом ANIIMO1.');
+  }
   if (code.length > maxCodeLength || !code.startsWith(prefix)) {
     throw new Error('Вставь код схемы, который начинается с ANIIMO1.');
   }

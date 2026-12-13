@@ -1,3 +1,4 @@
+import {validPins} from './pins.js';
 import {calculateMaterials, catalogRecipes, orderRecipe} from './progression.js';
 import {homeCoinPrices} from './production-data.js';
 
@@ -104,6 +105,7 @@ export function optimizeRecipes(plan, ctx) {
   const formulas = catalogRecipes(progress.items, catalog);
   const values = describeRecipes(formulas);
   const availability = availableRecipes(items, catalog, rv, values);
+  const pins=validPins(plan,ctx.owned??ctx.candidates??[],ctx.jobs);
   const requested = goal === 'product' ? {[product]: 1} : ['rv', 'balanced'].includes(goal) ? targetLevel?.needs || {} : {};
   const initialStock = Object.fromEntries(Object.entries(stock).filter(([id, amount]) =>
     Object.hasOwn(progress.items, id) && Number.isSafeInteger(Number(amount)) && Number(amount) > 0)
@@ -179,6 +181,7 @@ export function optimizeRecipes(plan, ctx) {
     for (let pass = 0; pass < 3; pass++) {
       let improved = false;
       for (const [index, {choices}] of availability.entries()) {
+        if(Object.hasOwn(pins,items[index].instanceId)) continue;
         const current = assignments[index];
         if (goal === 'economy' && !current) continue;
         let best = current;

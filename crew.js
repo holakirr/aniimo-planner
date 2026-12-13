@@ -2,8 +2,8 @@ import {getJobs} from './staffing.js';
 import {getBaseCandidates, getCatalogCandidates, getOwnedAniimo} from './roster.js';
 import {canWorkAtBase, carrying, hasWorkTalent, individualTotal, workRank, workTalent} from './roster-recommendations.js';
 
-// Cumulative addHomePetNumLimit events from home_car_upgrade_data.
-export const limits = [0,8,11,14,17,20,22,24,26,28,30,32,34,36,38,40,42,43,44,45,46,47];
+// RV 1–22 from home_car_upgrade_data, then Season 2 capacity (aniimoguide.com/homeland/rv-levels).
+export const limits = [0,8,11,14,17,20,22,24,26,28,30,32,34,36,38,40,42,43,44,45,46,47,48,49,50];
 const carryingDemand = 0.4;
 
 function rolesFor(plan, jobs, buildings) {
@@ -76,8 +76,8 @@ function match(cost) {
   return result;
 }
 
-export function recommend(plan, jobs, buildings, candidates) {
-  const roles = slotsFor(rolesFor(plan, jobs, buildings), limits[plan.rv-1]);
+export function recommend(plan, jobs, buildings, candidates, capacity=limits[plan.rv-1]) {
+  const roles = slotsFor(rolesFor(plan, jobs, buildings), capacity);
   if (!roles.length) return [];
   const pool = new Map(candidates.filter(canWorkAtBase).map(pet => [pet.id, pet]));
   const pets = Array.from(pool.values(), pet => ({...pet, total: individualTotal(pet)}));
@@ -115,7 +115,19 @@ export async function drawCrew(box,plan,buildings,commit) {
     return;
   }
   if(!box.isConnected) return;
-  const rows=recommend(plan,jobs,buildings,candidates);
+  let rows;
+  if(Object.keys(plan.pins||{}).length) {
+    const {crewMatcher}=await import('./optimize-crew.js');
+    if(!box.isConnected)return;
+    const pool=new Map(candidates.map(p=>[p.id,p]));
+    const matcher=crewMatcher(plan,{jobs,buildings,owned:getOwnedAniimo()},pool);
+    const chosen=new Set();
+    rows=matcher.match(plan,candidates).filter(({pet})=>{
+      if(!pet)return true;
+      if(chosen.has(pet.id)||chosen.size>=capacity)return false;
+      chosen.add(pet.id);return true;
+    });
+  } else rows=recommend(plan,jobs,buildings,candidates);
   if (!rows.length) {
     box.textContent = 'Выбери рецепт у постройки. По его этапам появятся рекомендации для производства и переноски.';
     if (preview) box.append(' ', collectionLink());
@@ -150,7 +162,7 @@ export async function drawCrew(box,plan,buildings,commit) {
     name.textContent=pet.name + (preview ? ' · ' + pet.variant : (pet.level ? ' · ур. ' + pet.level : '') + ' · ' + pet.id.slice(-6));
     const reason=document.createElement('span');
     reason.textContent=role.label+' · '+role.skill+' '+pet.work[role.skill]+' (нужно '+role.minimum+')'+
-      (hasWorkTalent(pet,role.talent)?' · '+role.talent+' +20%':'')+(pet.total===null?'':' · Сумма параметров '+pet.total);
+      (hasWorkTalent(pet,role.talent)?' · '+role.talent+' +20%':'')+(pet.total==null?'':' · Сумма параметров '+pet.total);
     row.append(name,reason);details.append(row);
   }
   for(const [job,count] of missing) {

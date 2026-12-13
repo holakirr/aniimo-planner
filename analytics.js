@@ -72,7 +72,7 @@ function kpi(title,value,detail) {
 function development(plan, ctx, target, completed, projection, sources, formulas) {
   const section = panel('Развитие с RV '+plan.rv);
   const {progress:{items,levels},stock,workloadRate} = ctx;
-  if (plan.rv >= 22) {
+  if (!levels[plan.rv+1]) {
     section.append(el('p','Это последний уровень в справочнике.'));
     return section;
   }

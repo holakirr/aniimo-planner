@@ -1,6 +1,7 @@
 import {limits, recommend} from './crew.js';
+import {validPins} from './pins.js';
 import {homeCoinPrices} from './production-data.js';
-import {canWorkAtBase, carrying, hasWorkTalent, workRank} from './roster-recommendations.js';
+import {canWorkAtBase, carrying, hasWorkTalent, workRank, workTalent} from './roster-recommendations.js';
 
 const list = rows => rows.flatMap(row => row.pet ? [row.pet.id] : []);
 
@@ -52,12 +53,63 @@ function goalItems(plan, ctx) {
   return {items: [...relevant], note};
 }
 
+export function crewMatcher(plan, ctx, pool) {
+  const owned = ctx.owned ?? [...pool.values()];
+  const pins = validPins(plan, owned, ctx.jobs);
+  const pinWorkers = new Map(owned.map(pet => [pet.id, pet]));
+  const pinned = new Set(Object.values(pins));
+
+  function match(scope, pets) {
+    if (!pinned.size) return recommend(scope, ctx.jobs, ctx.buildings, pets);
+    const forced = [];
+    const recipes = Object.create(ctx.jobs.recipes);
+    const items = [];
+    for (const item of scope.items) {
+      const pet = pinWorkers.get(pins[item.instanceId]);
+      const building = ctx.buildings.get(item.buildingId);
+      if (!pet || !building) {
+        items.push(item);
+        continue;
+      }
+      const remaining = [];
+      const covered = new Map();
+      for (const task of ctx.jobs.recipes[item.recipeId] ?? []) {
+        const stage = ctx.jobs.tasks[task];
+        if (!stage) continue;
+        const [, skill, minimum] = stage;
+        if (workRank(pet, skill) < minimum) remaining.push(task);
+        else covered.set(skill, Math.max(minimum, covered.get(skill) ?? 0));
+      }
+      for (const [skill, minimum] of covered) {
+        forced.push({pet, role: {label:building.name, skill, minimum, talent:workTalent(item.buildingId), first:true}});
+      }
+      if (remaining.length) {
+        const recipeId = Symbol(item.instanceId);
+        recipes[recipeId] = remaining;
+        items.push({...item, recipeId});
+      }
+    }
+    const free = pets.filter(pet => !pinned.has(pet.id));
+    const suggested = recommend({...scope, items}, {...ctx.jobs, recipes}, ctx.buildings, free, Math.max(0,limits[scope.rv-1]-pinned.size));
+    if (forced.length && !suggested.length) {
+      const carrierSlots = Math.max(0, (limits[scope.rv - 1] ?? 0) - pinned.size);
+      const carriers = free.filter(pet => workRank(pet, carrying) > 0)
+        .sort((a, b) => workRank(b, carrying) - workRank(a, carrying));
+      const role = {label:'Доставка на склад', skill:carrying, minimum:1};
+      suggested.push(...carriers.slice(0, carrierSlots).map((pet, index) => ({pet, role:{...role, first:index === 0}})));
+    }
+    return [...forced, ...suggested];
+  }
+  return {match, pinned};
+}
+
 function measure(rows) {
   const covered = new Set();
-  let workers = 0, carriers = 0, carryingSkill = 0, bonuses = 0, skill = 0;
+  const workers = new Set();
+  let carriers = 0, carryingSkill = 0, bonuses = 0, skill = 0;
   for (const {role, pet} of rows) {
     if (!pet) continue;
-    workers++;
+    workers.add(pet.id);
     if (role.skill === carrying) {
       carriers++;
       carryingSkill += workRank(pet, carrying);
@@ -68,7 +120,7 @@ function measure(rows) {
     bonuses += Number(bonus);
     skill += 10 * workRank(pet, role.skill) + Number(bonus);
   }
-  return {roles: covered.size, workers, carriers, carryingSkill, bonuses, skill};
+  return {roles: covered.size, workers: workers.size, carriers, carryingSkill, bonuses, skill};
 }
 
 export function optimizeCrew(plan, ctx) {
@@ -79,16 +131,16 @@ export function optimizeCrew(plan, ctx) {
   // Some snapshot workers may stay in their slots but cannot be reassigned.
   const fixed = new Set(currentIds.filter(id=>!pool.has(id) && plan.incumbents?.includes(id) &&
     ctx.owned?.some(p=>p.id===id && !p.reserved && !p.battleTeam && !p.battleProtected && !p.battleReserved)));
-  const capacity = Math.max(0,limit-fixed.size);
-  const current = [...new Set(currentIds)].filter(id => pool.has(id));
+  const {match, pinned} = crewMatcher(plan, ctx, pool);
+  const capacity = Math.max(0, limit - fixed.size - pinned.size);
+  const current = [...new Set(currentIds)].filter(id => pool.has(id) && !pinned.has(id));
   const incumbent = new Set(current);
   const candidates = Array.from(pool.values()).sort((a, b) => Number(incumbent.has(b.id)) - Number(incumbent.has(a.id)));
   const {items, note} = goalItems(plan, ctx);
   const focus = {...plan, items};
-  const match = (scope, pets) => recommend(scope, ctx.jobs, ctx.buildings, pets);
   const global = match(plan, candidates);
   const targeted = items.length ? match(focus, candidates) : [];
-  const keep = ids => [...new Set(ids)].slice(0, capacity);
+  const keep = ids => [...new Set(ids)].filter(id => !pinned.has(id)).slice(0, capacity);
 
   function evaluate(ids) {
     const pets = ids.map(id => pool.get(id));
@@ -112,11 +164,12 @@ export function optimizeCrew(plan, ctx) {
 
   // Preserve the existing order for retained IDs. A tie keeps the old crew.
   const selected = new Set(best.ids);
-  const workers = [...currentIds.filter(id => fixed.has(id)||selected.has(id)), ...best.ids.filter(id => !incumbent.has(id))];
+  const workers = [...new Set(currentIds.filter(id => fixed.has(id) || pinned.has(id) || selected.has(id))), ...best.ids.filter(id => !incumbent.has(id))];
   const originalPets = [...new Set(original.workers)].filter(id => pool.has(id)).map(id => pool.get(id));
   const originalFocus = original === plan ? focus : {...original, items: goalItems(original, ctx).items};
-  const before = measure(match(original, originalPets));
-  const beforeGoal = originalFocus.items.length ? measure(match(originalFocus, originalPets)) : null;
+  const originalMatch = original === plan ? match : crewMatcher(original, ctx, pool).match;
+  const before = measure(originalMatch(original, originalPets));
+  const beforeGoal = originalFocus.items.length ? measure(originalMatch(originalFocus, originalPets)) : null;
   const metrics = [
     {label:'Состав', before:String(original.workers.length), after:String(ctx.demo ? currentIds.length : workers.length)},
     {label:'Работы с исполнителем', before:String(before.roles), after:String(best.all.roles)},
@@ -127,6 +180,7 @@ export function optimizeCrew(plan, ctx) {
     metrics.push({label:'Работы по цели', before:String(beforeGoal?.roles ?? 0), after:String(best.goal?.roles ?? 0)});
   }
   const notes = [note];
+  if (pinned.size) notes.push('Сохранены закрепления анимо на постройках: ' + pinned.size + '.');
   if(fixed.size)notes.push('Сохраняем занятые места без переназначения · '+fixed.size+'. Эти анимо не участвуют в расчёте работ.');
   if (!limit) notes.push('Назначения на базу открываются на RV 2.');
   else if (!global.length) notes.push('Выбери рецепты у построек, чтобы подобрать работников по навыкам.');
