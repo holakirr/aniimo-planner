@@ -1,3 +1,4 @@
+import {validPins} from './pins.js';
 import {importLimit} from './layout-file.js';
 import {isBattleReserve,canWorkAtBase} from './roster-recommendations.js';
 import {readCollection,mergeCollection} from './collection-import.js';
@@ -37,7 +38,7 @@ function stockFrom(source,items) {
   }
   return stock;
 }
-function snapshot(data,ctx,notes) {
+function snapshot(data,ctx,notes,keepDraft) {
   const {buildings,materials}=ctx;
   const hasMap=Array.isArray(data?.objects);
   const pets=data?.collection || (!hasMap && data?.pets) ? readCollection(data) : [];
@@ -48,6 +49,7 @@ function snapshot(data,ctx,notes) {
     stock['1010']=coins;
   }
   if (!hasMap) return {pets,stock};
+  if (keepDraft && (pets.length || Object.keys(stock).length)) return {pets,stock,skippedMap:true};
   check(data.objects.length<=20000 && Number.isInteger(data.rv) && data.rv>=1 && data.rv<=limits.length,'Поддерживаются снимки базы RV 1–25.');
   const items=[], ids=new Set(),counts=new Map();
   let unknown=0,other=0;
@@ -111,14 +113,17 @@ function fromScreen(data,ctx,plan,notes) {
   result.plan={...plan,example:false,items};
   return result;
 }
-function prepare(data,screen,ctx,raw) {
+function prepare(data,screen,ctx,raw,replace) {
   const [collection,progress,base]=raw.map(v=>v===null?null:JSON.parse(v));
   const current=getBasePlan(),notes=[];
   check((!raw[0]||Array.isArray(collection))&&(!raw[1]||progress&&typeof progress==='object'&&!Array.isArray(progress))
     &&(!raw[2]||base?.version===1&&Array.isArray(base.items)&&Array.isArray(base.workers)&&base.rv===current.rv),'Не удалось прочитать текущие данные браузера.');
-  const update=screen?fromScreen(data,ctx,current,notes):snapshot(data,ctx,notes);
+  const existing=!screen && base && !base.example && Array.isArray(data?.objects);
+  const update=screen?fromScreen(data,ctx,current,notes):snapshot(data,ctx,notes,existing && !replace);
+  const optional=existing && Boolean(update.pets.length || Object.keys(update.stock).length);
   const next=raw.slice();
   const summary=[];
+  if(update.skippedMap) summary.push('Расстановка и рецепты останутся в черновике.'+(update.pets.length?' Состав и закрепления проверим по коллекции.':''));
   const merged=mergeCollection(collection||[],update.pets);
   if (update.pets.length) {
     const added=merged.length-(collection?.length||0);
@@ -138,16 +143,24 @@ function prepare(data,screen,ctx,raw) {
   const plan=update.plan || (update.pets.length && base ? current : null);
   if (plan) {
     const incumbents=new Set(plan.incumbents||[]);
+    if (!screen && update.pets.length) {
+      for (const pet of (data.collection ?? data).pets) {
+        if (pet.location!=='home' || pet.protectionUnknown!==false) incumbents.delete(pet.id);
+      }
+    }
     const workers=plan.workers.filter(id=>{
       const pet=people.get(id);
       return pet && !isBattleReserve(pet) && (incumbents.has(id)||canWorkAtBase(pet));
     });
-    const describe=id=>(people.get(id)?.name||'Анимо')+' · №'+id.slice(-6);
+    const describe=id=>(people.get(id)?.name||'Анимо')+' · №'+String(id).slice(-6);
     if (workers.length<plan.workers.length) notes.push('Исключено по защите или недоступности · '+(plan.workers.length-workers.length));
     const previous=base?.workers||[];
     for (const id of previous) if (!workers.includes(id)) notes.push('Убрать из состава · '+describe(id));
     for (const id of workers) if (!previous.includes(id)) notes.push('Добавить в состав · '+describe(id));
-    if (!update.plan && previous.length===workers.length) return {next,notes,summary};
+    const pins=plan.pins && validPins({...plan,workers},merged,ctx.jobs);
+    const removed=Object.keys(plan.pins||{}).filter(key=>!Object.hasOwn(pins,key));
+    for(const key of removed) notes.push('Снять закрепление с постройки №'+key+' · '+describe(plan.pins[key]));
+    if (!update.plan && !removed.length && incumbents.size===(plan.incumbents?.length||0) && previous.length===workers.length) return {next,notes,summary,optional};
     const old=new Map((base?.items||[]).map(i=>[i.instanceId,i]));
     const describeItem=i=>{
       const b=ctx.buildings.get(i.buildingId)?.name||i.buildingId;
@@ -162,11 +175,11 @@ function prepare(data,screen,ctx,raw) {
     }
     for (const i of old.values()) notes.push('Убрать №'+i.instanceId+' · '+describeItem(i));
     summary.push((!update.plan?'Обновить состав':screen&&!current.example?'Дополнить черновик':'Заменить черновик')+' · RV '+plan.rv+', построек — '+plan.items.length+', анимо на базе '+workers.length+'.');
-    if (!screen && update.plan && base) summary.push('Текущая расстановка и правки рецептов будут заменены. Если они нужны, сначала скачай схему в «Плане базы».');
-    next[2]=JSON.stringify({...plan,workers,incumbents:plan.incumbents?.filter(id=>workers.includes(id))});
+    if (!screen && update.plan && base) summary.push('Снимок заменит расстановку, рецепты и состав. Закрепления работников сбросятся. Чтобы сохранить копию расстановки, скачай схему в «Плане базы».');
+    next[2]=JSON.stringify({...plan,workers,pins,incumbents:plan.incumbents?.filter(id=>incumbents.has(id) && workers.includes(id))});
   }
   check(summary.length,'Нужен снимок с постройками, коллекцией или запасами из сервиса Aniimo.');
-  return {next,notes,summary};
+  return {next,notes,summary,optional};
 }
 function persist(raw,next) {
   check(read().every((v,i)=>v===raw[i]),'Данные изменились в другой вкладке. Повтори сверку.');
@@ -186,12 +199,12 @@ function persist(raw,next) {
   }
 }
 export async function renderSync(root) {
-  const [catalog,forms,progress]=await Promise.all(['buildings','pets','progression'].map(async name=>{
+  const [catalog,forms,progress,jobs]=await Promise.all(['buildings','pets','progression','staffing'].map(async name=>{
     const r=await fetch('./'+name+'.json');
     if(!r.ok) throw Error();
     return r.json();
   }));
-  const ctx={recipes:catalog.recipes,materials:progress.items,buildings:new Map(catalog.buildings.map(b=>[b.id,b])),forms:new Map(forms.map(p=>[p.id,p]))};
+  const ctx={jobs,recipes:catalog.recipes,materials:progress.items,buildings:new Map(catalog.buildings.map(b=>[b.id,b])),forms:new Map(forms.map(p=>[p.id,p]))};
   const page=el('div','','an-page'),upload=panel('Сохранённый снимок'),screen=el('section'),preview=panel('Сверка');
   preview.hidden=true;
   const file=el('input');
@@ -214,9 +227,28 @@ export async function renderSync(root) {
   function report(e) {
     show(el('p',e instanceof Error && e.constructor===Error ? e.message : 'Не удалось прочитать файл. Проверь формат и доступ к хранилищу.'));
   }
-  function present(data,isScreen) {
-    const raw=read();
-    const {summary,notes,next}=prepare(data,isScreen,ctx,raw);
+  function present(data,isScreen,raw=read(),replace=false) {
+    const {summary,notes,next,optional}=prepare(data,isScreen,ctx,raw,replace);
+    const options=[];
+    const mapOnly=!isScreen && raw[2] && Array.isArray(data?.objects) && !optional;
+    if(optional || mapOnly) {
+      const label=el('label'),toggle=el('input');
+      toggle.type='checkbox';
+      toggle.checked=replace;
+      label.append(toggle,' Заменить черновик базы картой из снимка');
+      options.push(label);
+      toggle.onchange=()=>{
+        if(mapOnly) {save.disabled=!toggle.checked;return;}
+        try {
+          check(read().every((v,i)=>v===raw[i]),'Данные изменились в другой вкладке. Повтори сверку.');
+          present(data,false,raw,toggle.checked);
+        } catch(e) {
+          if(!read().every((v,i)=>v===raw[i]))return report(e);
+          present(data,false,raw,false);
+          preview.prepend(el('p','Карта не загружена. '+e.message));
+        }
+      };
+    }
     const details=el('details'),list=el('ul');
     for (const line of notes) list.append(el('li',line));
     details.append(el('summary','Подробности изменений ('+notes.length+')'),list);
@@ -238,10 +270,11 @@ export async function renderSync(root) {
         else commit();
       } catch(e) {report(e);}
     },true);
+    if(mapOnly) save.disabled=true;
     actions.append(save,action('Отмена',()=>{preview.hidden=true;preview.replaceChildren();}));
     const stamp=!isScreen && typeof data.receivedAt==='string'?new Date(data.receivedAt):null;
     show(el('h2',stamp && Number.isFinite(stamp.getTime())?'Снимок от '+stamp.toLocaleString('ru-RU'):'Сверка изменений'),
-      ...summary.map(line=>el('p',line)),details,actions);
+      ...options,...summary.map(line=>el('p',line)),details,actions);
   }
   file.onchange=async()=>{
     const f=file.files[0];file.value='';
