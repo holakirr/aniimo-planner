@@ -11,6 +11,11 @@ const routes = {
     description: 'Собери свою коллекцию и выбери, кого оставить для боя и кому поручить работу на базе.',
     load: () => import('./roster.js').then(module => module.renderRoster)
   },
+  analytics: {
+    title: 'Аналитика базы',
+    description: 'Проверь выпуск и запасы, сравни рецепты и спланируй следующий уровень.',
+    load: () => import('./analytics.js').then(module => module.renderAnalytics)
+  },
   progression: {
     title: 'Развитие RV',
     description: 'Сверь запасы с требованиями уровня и рассчитай, сколько материалов ещё нужно произвести.',
@@ -39,7 +44,7 @@ async function openView() {
   }
   try {
     const render = await route.load();
-    if (root === activeView) await render(root, {productName: params.get('product') || undefined, facilityId: params.get('facility') || undefined, recipeId: params.get('recipe') || undefined, rv: params.get('rv') || undefined});
+    if (root === activeView) await render(root, {productName: params.get('product') || undefined, facilityId: params.get('facility') || undefined, recipeId: params.get('recipe') || undefined, rv: params.get('rv') || undefined, targetRV:params.get('target') || undefined});
   } catch (error) {
     if (root === activeView) {
       root.textContent = 'Не удалось открыть раздел. Обнови страницу, чтобы повторить загрузку.';

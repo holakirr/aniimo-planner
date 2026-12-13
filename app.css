@@ -49,15 +49,19 @@ h2,h3 {line-height:1.2;letter-spacing:-.025em}
 .cards {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(195px,100%),1fr));gap:.8rem}
 img {max-width:100%}
 [hidden] {display:none!important}
-@media(max-width:550px) {
+@media (max-width: 800px) {
   .mast-inner {display:grid;gap:.5rem;padding-block:.65rem .5rem}
   .brand {font-size:1.65rem;justify-self:start}
   .brand-dot {width:7px;height:7px}
-  .mast nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem}
-  .mast nav a {font-size:.82rem;padding:.38rem .2rem;gap:.27rem;text-align:center}
+  .mast nav {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.25rem}
+  .mast nav a {height:100%;font-size:.82rem;padding:.38rem .2rem;gap:.27rem;text-align:center}
   .mast nav svg {width:1rem;height:1rem}
   .page-head {margin-bottom:.85rem}
   .page-head p {font-size:.9rem}
+}
+@media (max-width: 480px) {
+  .mast nav a {flex-direction:column;min-height:54px}
+  .mast nav a span {overflow-wrap:anywhere}
 }
 .staffing {margin-top:.65rem;border-top:1px solid var(--line);padding:.6rem 0 0}
 .staffing summary {cursor:pointer;font-weight:650}

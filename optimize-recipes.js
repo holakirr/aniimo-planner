@@ -12,6 +12,9 @@ const restricted = new Set((
   '4020070 4020071 4020072 4020073 4020074 4020075 4020076 4020077 4020078 4020081 ' +
   '4020082 4020083 4020084'
 ).split(' '));
+export function canSelectRecipe(recipeId, currentRecipeId) {
+  return recipeId === currentRecipeId || !restricted.has(recipeId);
+}
 const number = new Intl.NumberFormat('ru-RU');
 const goals = new Set(['rv', 'product', 'income', 'economy', 'balanced']);
 
@@ -47,7 +50,7 @@ function availableRecipes(items, catalog, rv, values) {
     const valid = [...new Set(row?.recipes || [])].filter(id => values.has(id));
     return {
       valid,
-      choices: valid.filter(id => id === recipeId || !restricted.has(id)),
+      choices: valid.filter(id => canSelectRecipe(id, recipeId)),
     };
   });
 }

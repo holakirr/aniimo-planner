@@ -46,7 +46,7 @@ export function orderRecipe(items, byProduct, product, recipeId) {
   return items[product]?.recipe || choices[0];
 }
 
-function readState(data, byProduct) {
+export function readState(data, byProduct) {
   let saved;
   try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch {}
   saved = saved && typeof saved === 'object' ? saved : {};
@@ -136,7 +136,7 @@ function escapeText(value) {
   return String(value).replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
 }
 
-export async function renderProgression(root, { productName, recipeId, rv } = {}) {
+export async function renderProgression(root, { productName, recipeId, rv, targetRV } = {}) {
   const response = await fetch(new URL('./progression.json', import.meta.url));
   if (!response.ok) throw new Error('Справочник развития недоступен');
   const [data, catalog, base] = await Promise.all([
@@ -173,6 +173,11 @@ export async function renderProgression(root, { productName, recipeId, rv } = {}
   }
   let workloadRate = '';
   let fromBase = false;
+  if (!productName && !recipeId && Object.hasOwn(data.levels,targetRV) && Number(targetRV)>plan.rv) {
+    state.mode = 'rv';
+    state.target = targetRV;
+    fromBase = true;
+  }
   const fmt = n => number.format(n);
   const itemName = id => escapeText(data.items[id].name);
   function save() {
