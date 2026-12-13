@@ -1,3 +1,4 @@
+import {openOptimizer} from './optimizer.js';
 import {zoneControls,drawZones} from './zones.js';
 import {proposePower,pole} from './power.js';
 import {snapshotButton} from './improve.js';
@@ -385,7 +386,19 @@ export async function renderBase(root,{facilityId}={}) {
       delete plan.audit;delete plan.incumbents;plan.rv=rv;plan.items=items;selected=items[0]?.instanceId;full=true;center={x:0,z:0};
       save();draw();
     }));
-    bar.append(tag,rv,summary,templates,snapshotButton(catalog,next=>{
+    const optimizeButton=button('Оптимизировать базу',()=>{
+      const initial=storedPlan;
+      if(initial!==readDraft()){refreshVisiblePlan();message('План обновился. Открой оптимизацию заново.');return;}
+      openOptimizer(structuredClone(plan),{catalog,buildings,size:item=>dimensions(item,buildings),
+        positionIssue:(item,items)=>positionIssue(item,items,buildings)},next=>{
+        if(!root.isConnected||initial!==readDraft()||initial!==storedPlan||
+          allowedWorkers(next.workers,next.incumbents).length!==next.workers.length)return false;
+        if(!save(next))return false;
+        full=true;draw();message('Оптимизированный план сохранён в этом браузере.');
+        return true;
+      });
+    },'primary');
+    bar.append(tag,rv,summary,optimizeButton,templates,snapshotButton(catalog,next=>{
       if(next.workers.length>crewLimits[next.rv-1]) {
         message('Состав в снимке превышает лимит RV. Черновик остался без изменений.');
         return;
