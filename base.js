@@ -1,6 +1,6 @@
 import {openOptimizer} from './optimizer.js';
 import {zoneControls,drawZones} from './zones.js';
-import {proposePower,pole} from './power.js';
+import {proposePower,pole,generator} from './power.js';
 import {snapshotButton} from './improve.js';
 import {drawCrew,limits as crewLimits} from './crew.js';
 import {getOwnedAniimo,getBaseCandidates} from './roster.js';
@@ -315,14 +315,19 @@ export async function renderBase(root,{facilityId}={}) {
     },()=>{preview=null;logistics.replaceChildren();drawMap();});
     drawHeader();drawMap();
   }
-  function previewPower() {
+  function previewPower(allowModule=true) {
     if(storedPlan!==readDraft()) {
       refreshVisiblePlan();
       message('Черновик обновился. Запусти расчёт ещё раз.');
       return;
     }
     preview=null;logistics.replaceChildren();
-    const proposal=proposePower(plan,buildings,item=>dimensions(item,buildings),(item,items)=>positionIssue(item,items,buildings));
+    const candidates=new Map(buildings);
+    if(!allowModule) {
+      const source=buildings.get(generator);
+      candidates.set(generator,{...source,levels:source.levels.filter(l=>l.level<6)});
+    }
+    const proposal=proposePower(plan,candidates,item=>dimensions(item,buildings),(item,items)=>positionIssue(item,items,buildings));
     powerPreview=proposal;
     if(proposal.added.length || proposal.upgrades.length) full=true;
     const {before,result,added,upgrades}=proposal;
@@ -332,6 +337,13 @@ export async function renderBase(root,{facilityId}={}) {
     const actions=el('div','bp-tools');
     powerPanel.replaceChildren(el('strong','','Предпросмотр электросети'),summary,
       el('p','','Расчёт для электрического режима выбранных рецептов при номинальной мощности генераторов. Пунктиром показаны предлагаемые постройки.'));
+    if([...added,...upgrades.map(u=>u.item)].some(i=>i.buildingId===generator && i.level===6)) {
+      powerPanel.append(el('p','','Для генератора 6-го уровня нужен модуль питания 6-го уровня.'));
+      actions.append(button('Рассчитать без модуля 6-го уровня',()=>previewPower(false)));
+    } else if(!allowModule) {
+      powerPanel.append(el('p','','Новые генераторы и улучшения ограничены 5-м уровнем.'));
+      actions.append(button('Разрешить 6-й уровень',()=>previewPower()));
+    }
     const changes=el('ul');
     for(const item of added) changes.append(el('li','',
       (item.buildingId===pole?'Столб':'Генератор, ур. '+item.level)+' · X '+item.x+' / Z '+item.z));
@@ -356,7 +368,7 @@ export async function renderBase(root,{facilityId}={}) {
         'Для учтённых рецептов хватает покрытия и мощности.'));
     }
     actions.append(button('Закрыть предпросмотр',()=>{clearPowerPreview();draw();}));
-    if (plan.rv>=22) powerPanel.append(el('p','muted','Для новых уровней построек второго сезона расход ещё не подтверждён. Итог по сети учитывает только известные режимы.'));
+    if (plan.rv>=22) powerPanel.append(el('p','muted','В расчёт входят только рецепты с подтверждённым электрическим режимом.'));
     powerPanel.append(actions);
     message('');draw();
   }
@@ -429,7 +441,7 @@ export async function renderBase(root,{facilityId}={}) {
     tools.append(button(full?'Приблизить':'Вся карта',()=>{
       full=!full;const i=selectedItem();if(!full&&i)focusOn(i);draw();
     }));
-    const powerButton=button('Подобрать электросеть',previewPower);
+    const powerButton=button('Подобрать электросеть',()=>previewPower());
     powerButton.disabled=plan.rv<12;
     if(powerButton.disabled) powerButton.title='Электросеть доступна с RV 12';
     tools.prepend(button('Подобрать места складов',previewStorage),powerButton);controls.append(tools);
@@ -453,6 +465,7 @@ export async function renderBase(root,{facilityId}={}) {
       const lev=b.levels.find(l=>l.level===Number(value));if(!lev||lev.rv>plan.rv)return;
       if(!update(item,{level:lev.level,recipeId:lev.recipes.includes(item.recipeId)?item.recipeId:lev.recipes[0]||''}))drawPanel();
     }));
+    if(b.id===generator && l.level===6) panel.append(el('p','muted','Мощность 1 800 Вт. Нужен модуль питания 6-го уровня.'));
     if(l.recipes.length) {
       panel.append(select('Рецепт',[['','Без рецепта'],...l.recipes.map(id=>[id,recipes[id]?.name||id])],item.recipeId,id=>{
         if(plan.pins?.[item.instanceId]) {message('Сначала сними закрепление в разделе «Анимо на базе».');drawPanel();return;}
@@ -460,6 +473,7 @@ export async function renderBase(root,{facilityId}={}) {
       }));
       const recipe=recipes[item.recipeId];
       if(recipe){
+        if(recipe.unlock)panel.append(el('p','muted',recipe.unlock));
         if(recipe.inputs.length)panel.append(el('p','bp-cycle','На цикл: '+qty(recipe.inputs)));
         if(recipe.outputs.length){
           panel.append(el('p','bp-cycle','Выпуск: '+qty(recipe.outputs)));

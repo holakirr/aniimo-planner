@@ -274,7 +274,7 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
       '</h2><span>Целевые позиции в наличии</span><strong class="pg-ready"></strong>' +
       (rv ? '<span>Длительность повышения</span><b>' + formatDuration(rvGoal().seconds) + '</b>' : '<span>Цель заказа</span><b>' + fmt(state.quantity) + ' шт.</b>') + '</div>' +
       (rv ? '<div class="panel pg-conditions"><h3>Условия уровня</h3>' + conditions + '</div>' : '') +
-      '<p class="pg-note">Справочник от 1 ноября 2026 г. Расчёт использует базовый выход рецептов. Сезон, бонусы работников и доступность построек проверь в игре.</p></aside></div></div>';
+      '<p class="pg-note">Справочник от 1 ноября 2026 г. дополнен рецептами второго сезона 13 декабря. Расчёт использует базовый выход рецептов. Сезон, бонусы работников и доступность построек проверь в игре.</p></aside></div></div>';
     refreshNumbers();
   }
   draw();
