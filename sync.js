@@ -1,3 +1,4 @@
+import {readJournal} from './journal.js';
 import {validPins} from './pins.js';
 import {importLimit} from './layout-file.js';
 import {isBattleReserve,canWorkAtBase} from './roster-recommendations.js';
@@ -6,7 +7,7 @@ import {getBasePlan,positionIssue} from './base.js';
 import {limits} from './crew.js';
 import {renderRecognition} from './recognition.js';
 
-const keys = ['collection','progression','base'].map(s=>'aniimo.companion.'+s+'.v1');
+const keys = ['collection','progression','base','journal'].map(s=>'aniimo.companion.'+s+'.v1');
 const read = ()=>keys.map(k=>localStorage.getItem(k));
 const validCount = n=>Number.isSafeInteger(n) && n>=0 && n<=999999999;
 function check(ok,msg='Не удалось прочитать данные. Проверь формат файла.') {
@@ -114,7 +115,7 @@ function fromScreen(data,ctx,plan,notes) {
   return result;
 }
 function prepare(data,screen,ctx,raw,replace) {
-  const [collection,progress,base]=raw.map(v=>v===null?null:JSON.parse(v));
+  const [collection,progress,base]=raw.slice(0,3).map(v=>v===null?null:JSON.parse(v));
   const current=getBasePlan(),notes=[];
   check((!raw[0]||Array.isArray(collection))&&(!raw[1]||progress&&typeof progress==='object'&&!Array.isArray(progress))
     &&(!raw[2]||base?.version===1&&Array.isArray(base.items)&&Array.isArray(base.workers)&&base.rv===current.rv),'Не удалось прочитать текущие данные браузера.');
@@ -227,7 +228,50 @@ export async function renderSync(root) {
   function report(e) {
     show(el('p',e instanceof Error && e.constructor===Error ? e.message : 'Не удалось прочитать файл. Проверь формат и доступ к хранилищу.'));
   }
+  function journal(data,raw) {
+    if(!Array.isArray(data.profiles)||!data.profiles.length||data.profiles.length>100)throw Error('Проверь список журналов GameVault.');
+    const select=el('select'),result=el('div');
+    select.setAttribute('aria-label','Журнал GameVault');
+    data.profiles.forEach((v,i)=>select.append(new Option(String(v?.name||'Журнал '+(i+1)).slice(0,100),i)));
+    function refresh(){
+      try {
+        const {found,unknown}=readJournal(data,select.selectedIndex,ctx.forms);
+        const previous=JSON.parse(raw[3]||'[]');
+        const removed=previous.filter(id=>!found.includes(id));
+        const added=found.filter(id=>!previous.includes(id));
+        const details=el('details');
+        details.append(el('summary','Изменения в журнале'));
+        for(const [label,ids] of [['Добавить',added],['Убрать',removed],['Нет в каталоге',unknown]]) {
+          if(ids.length)details.append(el('p',label+' · '+ids.map(id=>{
+            const f=ctx.forms.get(id);return f?f.name+' ('+f.form+')':id;
+          }).join(', ')));
+        }
+        const save=action('Сохранить журнал',async()=>{
+          save.disabled=true;
+          const commit=()=>{
+            if(!save.isConnected)return;
+            const next=raw.slice();next[3]=JSON.stringify(found);persist(raw,next);
+            const link=el('a','Открыть журнал');link.href='#roster?journal=1';
+            show(el('h2','Журнал сохранён'),link);
+          };
+          try {
+            if(navigator.locks)await navigator.locks.request(keys[0],commit);
+            else commit();
+          } catch(e){report(e);}
+        },true);
+        result.replaceChildren(el('p','Поймано форм — '+found.length+'. Добавится — '+added.length+', исчезнет из журнала — '+removed.length+'. Пропущено неизвестных — '+unknown.length+'.'),details,save);
+      }catch(e){result.replaceChildren(el('p',e.message));}
+    }
+    select.onchange=refresh;
+    show(el('h2','Журнал GameVault'),select,el('p','Заменятся только отметки о поимке. Коллекция, боевой резерв и база сохранятся.'),result,action('Отмена',invalidate));
+    refresh();
+  }
   function present(data,isScreen,raw=read(),replace=false) {
+    if(!isScreen && data?.f==='aniimo-homeland-layout'){
+      const link=el('a','План базы → Открыть схему');link.href='#base';
+      return show(el('p','Это проект из 3D-редактора GameVault. Выбери его в редакторе для проверки карты.'),link);
+    }
+    if(!isScreen && data?.format==='aniimo-journal')return journal(data,raw);
     const {summary,notes,next,optional}=prepare(data,isScreen,ctx,raw,replace);
     const options=[];
     const mapOnly=!isScreen && raw[2] && Array.isArray(data?.objects) && !optional;
@@ -288,6 +332,11 @@ export async function renderSync(root) {
     } catch(e) {if(token===revision)report(e);}
   };
   upload.append(el('p','Можно обновить карту, коллекцию и остатки из JSON прежнего сервиса Aniimo. Прямого подключения к аккаунту нет.'),file,action('Выбрать снимок',()=>file.click()));
+  const guide=el('a','GameVault → My Journal → Export backup');
+  guide.href='https://aniimo.gamevault.in/en/progress/';guide.target='_blank';guide.rel='noopener noreferrer';
+  upload.append(el('p','Для отметок о поимке выбери резервную копию журнала. По отметке нельзя определить, остался ли анимо в коллекции.'),guide);
+  const layout=el('a','План базы → Открыть схему');layout.href='#base';
+  upload.append(el('p','Для проекта из 3D-редактора GameVault выбери Layouts → Export JSON и открой файл в плане базы.'),layout);
   page.append(screen,upload,preview);
   root.replaceChildren(page);
   renderRecognition(screen,{onResult:result=>{

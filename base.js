@@ -433,8 +433,12 @@ export async function renderBase(root,{facilityId}={}) {
     },message,(item,items)=>positionIssue(item,items,buildings)),clear);
     bar.append(layoutFileControls(plan,catalog,(rv,items)=>{
       if(!fitsCrew(rv))return false;
-      delete plan.audit;delete plan.incumbents;plan.rv=rv;plan.items=items;selected=items[0]?.instanceId;full=true;
-      message('Схема открыта.');save();draw();
+      if(storedPlan!==readDraft())return false;
+      const next={...plan,rv,items,pins:{}};
+      delete next.audit;delete next.incumbents;
+      if(!save(next))return false;
+      selected=items[0]?.instanceId;full=true;
+      message('Схема открыта.');draw();return true;
     },message,(item,items)=>positionIssue(item,items,buildings)));
     controls.replaceChildren(el('strong','','Карта базы'));
     const tools=el('div','bp-map-controls');

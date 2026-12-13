@@ -1,3 +1,4 @@
+import {gameVaultLayout} from './gamevault-layout.js';
 import {limits} from './crew.js';
 import {openLayoutLibrary, showLayoutConfirmation} from './library.js';
 
@@ -50,11 +51,14 @@ export function layoutFileControls(plan, catalog, replace, status, positionIssue
   box.className = 'layout-files';
   const validate = data => ({rv: data?.rv, items: readLayout(data, catalog, positionIssue)});
   const preview = (data, onApplied) => {
-    const layout = validate(data);
+    const external=data?.f==='aniimo-homeland-layout'
+      ? gameVaultLayout(data,new Map(catalog.buildings.map(b=>[b.id,b]))) : null;
+    const layout = validate(external || data);
+    if(external)layout.note=external.note;
     if (!box.isConnected) throw new Error('Черновик изменился. Открой схему заново.');
     showLayoutConfirmation(layout, catalog, (rv, items) => {
       if (!box.isConnected) return false;
-      replace(rv, items);
+      if(replace(rv, items)===false)return false;
       onApplied?.();
       return true;
     });

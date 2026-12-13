@@ -113,7 +113,8 @@ export async function renderRoster(root) {
   const byId = new Map(forms.map(form => [form.id, form]));
   const elements = [...new Set(forms.flatMap(form => form.elements))].sort();
   const jobs = [...new Set(forms.flatMap(form => Object.keys(form.jobs)))].sort();
-  let tab = 'Каталог', query = '', element = '', job = '', reserveFilter = '', visible = 30;
+  const journal=new Set(loadList('aniimo.companion.journal.v1'));
+  let tab = journal.size && location.hash==='#roster?journal=1' ? 'Журнал' : 'Каталог', query = '', element = '', job = '', reserveFilter = '', visible = 30;
   let compare = loadList(comparisonKey).filter(key => typeof key === 'string').slice(0, 3);
 
   const tabs = h('div', undefined, 'toolbar roster-tabs');
@@ -386,7 +387,8 @@ export async function renderRoster(root) {
   function list() {
     results.replaceChildren();
     if (tab === 'Сравнение') {comparison();return;}
-    const source = tab === 'Каталог' ? forms.map(form=>({form})) : records().map(owned=>({owned,form:byId.get(owned.formId)})).filter(x=>x.form);
+    if(tab==='Журнал')results.append(h('p','Формы, отмеченные как пойманные в GameVault. Добавляй в коллекцию только тех, кто у тебя остался.','muted'));
+    const source = tab !== 'Коллекция' ? forms.filter(f=>tab!=='Журнал'||journal.has(f.id)).map(form=>({form})) : records().map(owned=>({owned,form:byId.get(owned.formId)})).filter(x=>x.form);
     const needle = query.trim().toLocaleLowerCase('ru');
     const filtered = source.filter(({form,owned})=>
       (!needle || [owned?.name,form.name,form.en,form.form,form.id].some(value=>String(value??'').toLocaleLowerCase('ru').includes(needle))) &&
@@ -418,8 +420,8 @@ export async function renderRoster(root) {
     const existing = new Set(records().map(item=>'p:'+item.id));
     compare = compare.filter(key=>existing.has(key) || (key.startsWith('f:') && byId.has(key.slice(2))));
     tabs.replaceChildren();
-    for (const item of ['Каталог','Коллекция','Сравнение']) {
-      const count = item==='Коллекция' ? records().length : item==='Сравнение' ? compare.length : forms.length;
+    for (const item of ['Каталог','Коллекция',...(journal.size?['Журнал']:[]),'Сравнение']) {
+      const count = item==='Журнал' ? journal.size : item==='Коллекция' ? records().length : item==='Сравнение' ? compare.length : forms.length;
       const button = btn(item+' · '+count,()=>changeTab(item),item===tab ? 'active':'');
       button.setAttribute('aria-pressed',String(item===tab)); tabs.append(button);
     }
