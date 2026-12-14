@@ -136,7 +136,7 @@ export function renderBattleTeam(host,pets,catalog,plan,reserve) {
     if (!pet.id || seen.has(pet.id)) continue;
     seen.add(pet.id);
     if (busy.has(pet.id) || pet.location==='home') { home++; continue; }
-    if (pet.protectionUnknown || (pet.location && !['box','team'].includes(pet.location))
+    if (pet.missingFromSnapshot || pet.protectionUnknown || (pet.location && !['box','team'].includes(pet.location))
       || (pet.unavailable && !isBattleReserve(pet))) { unavailable++; continue; }
     const form=catalog.get(pet.formId), role=roles.get(pet.formId);
     if (!form || !role) { unknown++; continue; }

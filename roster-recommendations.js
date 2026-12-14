@@ -36,7 +36,8 @@ export function canWorkAtBase(pet) {
 
 // A confirmed resident can keep an existing assignment even when locked for new jobs.
 export function canStayAtBase(pet, incumbents) {
-  return !isBattleReserve(pet) && (!pet.unavailable || incumbents.has(pet.id));
+  return canWorkAtBase(pet) || (!isBattleReserve(pet) && incumbents.has(pet.id) &&
+    pet.location==='home' && pet.protectionUnknown===false);
 }
 
 export function workRank(pet, skill) {

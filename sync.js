@@ -125,10 +125,12 @@ function prepare(data,screen,ctx,raw,replace) {
   const next=raw.slice();
   const summary=[];
   if(update.skippedMap) summary.push('Расстановка и рецепты останутся в черновике.'+(update.pets.length?' Состав и закрепления проверим по коллекции.':''));
-  const merged=mergeCollection(collection||[],update.pets);
+  const merged=mergeCollection(collection||[],update.pets,{snapshot:!screen});
   if (update.pets.length) {
     const added=merged.length-(collection?.length||0);
     summary.push('Коллекция · добавить '+added+', сверить по ID '+(update.pets.length-added)+'. Существующий резерв сохраняется.');
+    const absent=merged.filter(p=>p.missingFromSnapshot).length;
+    if(absent && !screen) summary.push('В новом снимке нет части анимо ('+absent+'). Карточки останутся в коллекции вне подбора и состава базы.');
     next[0]=JSON.stringify(merged);
   }
   const balances=Object.entries(update.stock);
@@ -141,7 +143,7 @@ function prepare(data,screen,ctx,raw,replace) {
     next[1]=JSON.stringify({...progress,stock:{...progress?.stock,...update.stock}});
   }
   const people=new Map(merged.map(p=>[p.id,p]));
-  const plan=update.plan || (update.pets.length && base ? current : null);
+  const plan=update.plan || (update.pets.length && base ? {...current,workers:base.workers} : null);
   if (plan) {
     const incumbents=new Set(plan.incumbents||[]);
     if (!screen && update.pets.length) {

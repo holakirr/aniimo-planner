@@ -64,6 +64,7 @@ export function selectAniimo(pets, catalog, plan, stat = -1) {
   const groups = new Map(), seen = new Set();
   const unique = pets.every(p => p.id && !seen.has(p.id) && seen.add(p.id));
   for (const pet of pets) {
+    if (pet.missingFromSnapshot) continue;
     const form = catalog.get(pet.formId);
     const total = Array.isArray(pet.individual) && pet.individual.every(v => Number.isSafeInteger(v) && v >= 0)
       ? individualTotal(pet) : null;

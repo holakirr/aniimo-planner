@@ -1,7 +1,7 @@
 import {limits, recommend} from './crew.js';
 import {validPins} from './pins.js';
 import {homeCoinPrices} from './production-data.js';
-import {canWorkAtBase, carrying, hasWorkTalent, workRank, workTalent} from './roster-recommendations.js';
+import {canWorkAtBase, canStayAtBase, carrying, hasWorkTalent, workRank, workTalent} from './roster-recommendations.js';
 
 const list = rows => rows.flatMap(row => row.pet ? [row.pet.id] : []);
 
@@ -129,8 +129,9 @@ export function optimizeCrew(plan, ctx) {
   const limit = limits[plan.rv - 1] ?? 0;
   const pool = new Map(ctx.candidates.filter(canWorkAtBase).map(pet => [pet.id, pet]));
   // Some snapshot workers may stay in their slots but cannot be reassigned.
-  const fixed = new Set(currentIds.filter(id=>!pool.has(id) && plan.incumbents?.includes(id) &&
-    ctx.owned?.some(p=>p.id===id && !p.reserved && !p.battleTeam && !p.battleProtected && !p.battleReserved)));
+  const residents = new Set(Array.isArray(plan.incumbents) ? plan.incumbents : []);
+  const fixed = new Set(currentIds.filter(id=>!pool.has(id) && residents.has(id) &&
+    ctx.owned?.some(p=>p.id===id && canStayAtBase(p,residents))));
   const {match, pinned} = crewMatcher(plan, ctx, pool);
   const capacity = Math.max(0, limit - new Set([...fixed,...pinned]).size);
   const current = [...new Set(currentIds)].filter(id => pool.has(id) && !pinned.has(id));

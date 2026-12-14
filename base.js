@@ -130,6 +130,9 @@ export async function renderBase(root,{facilityId}={}) {
   const controls=el('div','bp-toolbar'), deck=el('div','bp-catalog panel'), cards=el('div','bp-palette');
   const staff=el('section','bp-staff panel');
   root.replaceChildren(bar,layout,staff);
+  if(getOwnedAniimo().some(p=>p.unavailable && p.location===undefined)){
+    root.prepend(el('p','panel','В старой коллекции нет сведений о занятости. Перед изменением плана повторно импортируй снимок базы, иначе неподтверждённые работники и их закрепления могут исчезнуть из черновика.'));
+  }
   layout.append(region,panel,deck);const layers=el('div','map-layers'),legend=el('div','zone-legend');
   const active=zoneControls(layers,draw);
   let coverage;

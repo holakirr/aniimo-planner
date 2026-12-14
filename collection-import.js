@@ -48,8 +48,11 @@ export function readCollection(data) {
   });
 }
 
-export function mergeCollection(current,incoming) {
-  const result=new Map(current.map(p=>[p.id,p]));
+export function mergeCollection(current,incoming,{snapshot=true}={}) {
+  const update=snapshot && incoming.length>0;
+  // Only JSON imports carry availability. Keep manual and screenshot entries separate.
+  const result=new Map(current.map(p=>[p.id,update && typeof p.unavailable==='boolean'
+    ? {...p,missingFromSnapshot:true,unavailable:true,protectionUnknown:true} : p]));
   for(const pet of incoming) {
     const old=result.get(pet.id);
     result.set(pet.id,{...pet,reserved:Boolean(old?.reserved||old?.battleTeam||old?.battleProtected||old?.battleReserved||pet.reserved)});

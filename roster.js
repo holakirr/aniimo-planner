@@ -22,7 +22,7 @@ function records() {
 export function getOwnedAniimo() {
   return records().map(item => ({
     id: item.id, name: item.name, skills: item.skills || '', reserved: isBattleReserve(item),
-    talents:item.talents, individual:item.individual,
+    talents:item.talents, individual:item.individual, location:item.location, protectionUnknown:item.protectionUnknown,
     unavailable:item.unavailable, formId: item.formId, level: item.level, work: { ...item.work },
   }));
 }
@@ -122,7 +122,8 @@ export async function renderRoster(root) {
   const results = h('div', undefined, 'roster-results');
   const status = h('div', '', 'roster-status');
   status.setAttribute('role', 'status');
-  mounted.append(tabs, filters, status, results);
+  const notice=h('p','Для старых карточек не хватает данных. Заново импортируй снимок базы перед изменением коллекции, чтобы проверить защиту и сохранить действующие назначения.','panel');
+  mounted.append(tabs, notice, filters, status, results);
 
   function save(key, value) {
     try {
@@ -159,7 +160,7 @@ export async function renderRoster(root) {
     try {
       if(file.size>32*1024*1024) throw Error();
       const incoming=readCollection(JSON.parse(await file.text()));
-      if(!confirm('Загрузить '+incoming.length+' анимо? Совпадающие карточки обновятся из снимка. Метки «Для боя» сохранятся.')) return;
+      if(!confirm('Загрузить '+incoming.length+' анимо? Совпадающие карточки обновятся из снимка. Метки «Для боя» сохранятся. Если в снимке нет ранее загруженных анимо, они останутся в коллекции вне подбора и состава базы.')) return;
       if(await changeCollection(current=>mergeCollection(current,incoming))) {
         changeTab('Коллекция');
         status.textContent='Загружено '+incoming.length+' · Для боя '+records().filter(isBattleReserve).length+' · Для базы '+getBaseCandidates().length;
@@ -299,6 +300,7 @@ export async function renderRoster(root) {
     const content = h('div', undefined, 'pet-copy');
     content.append(h('h3', owned?.name || form.name), h('p', [owned ? form.name : form.en, form.form].join(' · '), 'muted'));
     if (owned) content.append(h('p', [owned.level ? 'Ур. '+owned.level : '', isBattleReserve(owned) ? 'Для боя' : owned.unavailable ? 'Недоступен для базы' : 'Для базы'].filter(Boolean).join(' · ')));
+    if (owned?.missingFromSnapshot) content.append(h('p','Нет в последнем снимке','muted'));
     const work = owned ? owned.work ?? {} : form.jobs;
     const facts = h('div', undefined, 'pet-facts');
     if (form.elements.length) facts.append(h('p', form.elements.join(' · '), 'pet-elements'));
@@ -470,6 +472,7 @@ export async function renderRoster(root) {
     compare = compare.filter(key=>existing.has(key) || (key.startsWith('f:') && byId.has(key.slice(2))));
     tabs.replaceChildren();
     const pets=records();
+    notice.hidden=!pets.some(p=>typeof p.unavailable==='boolean' && p.location===undefined);
     for (const item of ['Каталог','Коллекция',...(journal.size?['Журнал']:[]),'Сравнение','Отбор','Боевой отряд']) {
       const count = item==='Журнал' ? journal.size : item==='Коллекция' ? pets.length : item==='Сравнение' ? compare.length : item==='Каталог' ? forms.length : null;
       const button = btn(count===null?item:item+' · '+count,()=>changeTab(item),item===tab ? 'active':'');
