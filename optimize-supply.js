@@ -23,6 +23,8 @@ export function supplierGuard(items, catalog) {
 
 export function compareSupply({before,after,output},ctx) {
   const reasons = [];
+  // An empty roster models unlimited labor. It is not a measured baseline.
+  const comparable = before.staffed === after.staffed;
   if (before.staffed && after.crew.blocked.size > before.crew.blocked.size)
     reasons.push('больше построек без работников');
   const shortfall = r => Math.max(0,r.carriers-r.crew.carriers);
@@ -40,15 +42,15 @@ export function compareSupply({before,after,output},ctx) {
     }
     // A faster consumer can starve the rest even with unchanged production.
     // Unknown durations are surfaced separately, never counted as zero supply.
-    if (next.net!=null && (!flow || flow.net!=null) && next.missing>(flow?.missing??0)) {
+    if (comparable && next.net!=null && (!flow || flow.net!=null) && next.missing>(flow?.missing??0)) {
       reasons.push('растёт дефицит «'+next.name+'»');
       break;
     }
   }
   const target = ctx.goal==='product' ? output.find(row=>row.id===ctx.product) : null;
-  if (target?.delta<0) reasons.push('падает выпуск выбранного продукта');
+  if (comparable && target?.delta<0) reasons.push('падает выпуск выбранного продукта');
   const working = [...after.flows.values()].filter(f=>f.output>0 && !f.unknown).length;
-  const score = [Number(!reasons.length),target?.end??0,
+  const score = [Number(!reasons.length),Number(after.staffed),target?.end??0,
     after.carriers==null ? Math.min(after.crew.carriers,before.crew.carriers) : -shortfall(after),
     -after.crew.blocked.size,working];
   return {reasons,score};

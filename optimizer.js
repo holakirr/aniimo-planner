@@ -97,6 +97,9 @@ function project(scope,ctx){
 function forecast(before,next,ctx){
   const after=project(next,ctx);
   const output=compareOutput(before,after,ctx);
+  if(before.staffed!==after.staffed) {
+    for(const row of output) row.delta=null;
+  }
   const metrics=[];
   function metric(label,get){
     metrics.push({label,before:hourly(get(before)),after:hourly(get(after))});
@@ -117,7 +120,7 @@ function showForecast(root,{before,after,output}){
   panel.append(node('h3','Выпуск в час'),node('p','Среднее за сутки при одинаковых начальных запасах. Электроснабжение, время доставки и бонусы не учтены.'));
   if(!before.staffed||!after.staffed){
     panel.append(node('p',!before.staffed&&!after.staffed?'Состав пуст. Показан выпуск без ограничения по работникам.':
-      (!before.staffed?'До изменений':'После изменений')+' состав пуст. Этот вариант рассчитан без ограничения по работникам.','opt-warning'));
+      (!before.staffed?'До изменений':'После изменений')+' состав пуст. Этот вариант рассчитан без ограничения по работникам. Разницу с реальным составом не считаем.','opt-warning'));
   }
   if(before.incomplete||after.incomplete){
     panel.append(node('p','Прочерк означает, что не хватает данных для рецепта или связанной цепочки. Укажи скорость работы для рецептов без таймера.','opt-warning'));
