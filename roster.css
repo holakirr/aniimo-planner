@@ -1,3 +1,5 @@
+@import "./selection.css";
+@import "./battle-team.css";
 .roster {display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}
 .roster-tabs, .roster-filters {display:flex;flex-wrap:wrap;gap:.6rem;align-items:end}
 .roster-field {display:grid;gap:.28rem;font-size:.88rem;font-weight:650}
@@ -37,3 +39,13 @@
 .pet-individual-details .roster-field {margin-top:.55rem}
 .roster-comparison-note {margin:0 0 .75rem;max-width:65ch}
 .roster-table th,.roster-table td {overflow-wrap:anywhere}
+.roster-filters:empty {display:none}
+.roster-results {min-width:0}
+.roster-results>.panel>button {margin:0 .5rem .5rem 0}
+.roster-tabs>button:last-child {margin-inline-start:auto}
+@media (max-width:640px) {
+  .roster-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:.4rem}
+  .roster-tabs>button {min-height:44px;padding:.42rem;font-size:.88rem}
+  .roster-tabs>button:last-child {margin:0}
+  .roster-tabs>button:last-child:nth-child(odd) {grid-column:1/-1}
+}

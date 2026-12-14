@@ -1,5 +1,5 @@
 import {validPins} from './pins.js';
-import {canWorkAtBase, carrying, workRank} from './roster-recommendations.js';
+import {canStayAtBase, carrying, workRank} from './roster-recommendations.js';
 
 function requirements(recipeId, jobs) {
   const stages = jobs.recipes[recipeId]?.map(id => jobs.tasks[id]);
@@ -51,13 +51,25 @@ function allocate(stations, workers, pinnedIds, demand, reservedCarrier) {
 export function analyzeCrew(plan, ctx) {
   const blocked = new Set();
   const notes = [];
+  const needs = new Map(), pendingSkills = new Map();
+  for (const item of plan.items) {
+    if (!item.recipeId || ctx.blocked?.has(item.instanceId)) continue;
+    const required = requirements(item.recipeId, ctx.jobs);
+    if (!required) continue;
+    pendingSkills.set(item.instanceId, required);
+    for (const [skill, rank] of required) {
+      const key = skill + ' от ' + rank;
+      needs.set(key, (needs.get(key) || 0) + 1);
+    }
+  }
   if (!plan.workers.length) {
     notes.push('Состав базы пуст. Производство рассчитано без ограничения по работникам и переноске.');
-    return {blocked, notes, carriers: 0, assigned: 0};
+    return {blocked, notes, needs, pendingSkills, carriers: 0, assigned: 0};
   }
 
   const selectedIds = new Set(plan.workers);
-  const workers = [...new Map(ctx.owned.filter(pet => selectedIds.has(pet.id) && canWorkAtBase(pet))
+  const incumbents = new Set(Array.isArray(plan.incumbents) ? plan.incumbents : []);
+  const workers = [...new Map(ctx.owned.filter(pet => selectedIds.has(pet.id) && canStayAtBase(pet, incumbents))
     .map(pet => [pet.id, pet])).values()];
   if (workers.length < selectedIds.size) {
     notes.push('Исключено из состава: ' + (selectedIds.size - workers.length)
@@ -73,7 +85,7 @@ export function analyzeCrew(plan, ctx) {
   let missingSkill = 0;
   for (const item of plan.items) {
     if (!item.recipeId || ctx.blocked?.has(item.instanceId)) continue;
-    const required = requirements(item.recipeId, ctx.jobs);
+    const required = pendingSkills.get(item.instanceId);
     if (!required) {
       unknown++;
       continue;
@@ -84,6 +96,7 @@ export function analyzeCrew(plan, ctx) {
       eligible: free.filter(worker => workRank(worker, skill) >= minimum),
     }));
     const missing = stages.flatMap((stage, index) => stage.eligible.length ? [] : [remaining[index]]);
+    pendingSkills.set(item.instanceId, missing.length ? missing : remaining);
     if (missing.length) {
       blocked.add(item.instanceId);
       missingSkill++;
@@ -125,10 +138,10 @@ export function analyzeCrew(plan, ctx) {
   }
   if (pinnedIds.size) notes.push('Закреплённые анимо работают только на своих постройках: ' + pinnedIds.size + '.');
   if (stations.length && !best.carriers) {
-    notes.push('Свободных переносчиков нет. Доставка может стать узким местом. Её скорость в модели не рассчитана.');
+    notes.push('Свободных переносчиков нет. Выдели анимо с навыком «Переноска» от 1.');
   }
   if (stations.length) {
     notes.push('Расчёт предполагает одновременную работу построек. На одной постройке анимо может выполнять несколько этапов по очереди.');
   }
-  return {blocked, notes, carriers: best.carriers, assigned: best.assigned};
+  return {blocked, notes, needs, pendingSkills, carriers: best.carriers, assigned: best.assigned};
 }

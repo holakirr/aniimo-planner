@@ -1,0 +1,14 @@
+.battle-team, .battle-result {display:grid;grid-template-columns:minmax(0,1fr);gap:.8rem;overflow-wrap:anywhere}
+.battle-team p {margin:0;font-size:.9rem}
+.battle-team summary {cursor:pointer;font-size:.9rem;font-weight:650;color:var(--green)}
+.battle-team details p {margin-top:.4rem}
+.battle-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.8rem}
+.battle-card {display:flex;flex-direction:column;gap:.45rem;background:var(--cream);padding:1rem;border:1px solid var(--line);border-radius:16px}
+.battle-card button {margin-top:auto;font-size:.82rem}
+.battle-card details {margin-bottom:.55rem}
+.battle-heading {display:flex;align-items:center;gap:.7rem;min-height:76px}
+.battle-heading img {width:68px;height:68px;object-fit:contain;background:#e6eee0;border-radius:20px}
+.battle-heading p {font-size:.8rem}
+.battle-result .roster-filters:empty {display:none}
+@media (max-width:1080px) {.battle-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:580px) {.battle-grid {grid-template-columns:minmax(0,1fr)}}

@@ -13,14 +13,33 @@ export function readCollection(data) {
     }));
     const individual=Array(6).fill(null);
     for(const v of p.individualProperties||[]) {
-      if(Number.isInteger(v.index)&&v.index>=1&&v.index<=6&&Number.isInteger(v.indLv)) individual[v.index-1]=v.indLv;
+      if(Number.isInteger(v.index)&&v.index>=1&&v.index<=6&&Number.isSafeInteger(v.indLv)&&v.indLv>=0) individual[v.index-1]=v.indLv;
     }
+    const talentDetails=(p.talents||[]).map(t=>({
+      id:Number.isSafeInteger(t.id)?t.id:null, name:String(t.name||''),
+      description:typeof t.description==='string'?t.description:'',
+      values:Array.isArray(t.values)&&t.values.every(Number.isFinite)?t.values:[],
+      known:t.known===true,
+    }));
+    const nextForms=Array.isArray(p.nextForms)?p.nextForms
+      .filter(f=>/^\d+$/.test(f?.templateId)&&typeof f.name==='string'&&f.name.trim())
+      .map(f=>({templateId:String(f.templateId),name:f.name})):undefined;
     const battleTeam=p.battleTeam===true || p.location==='team';
     return {
       id:p.id,formId:String(p.templateId),name:p.name,level:p.level,work,individual,
       species:String(p.speciesName||p.name),variant:String(p.form||''),
       skills:Object.entries(work).map(([k,v])=>k+' '+v).join(', '),
-      talents:(p.talents||[]).map(t=>String(t.name)).join(', '),
+      talents:talentDetails.map(t=>t.name).join(', '),talentDetails,nextForms,
+      talentsComplete:p.talentsComplete===true && talentDetails.length>0 &&
+        talentDetails.every(t=>t.known && t.id>0 && t.name && t.values.length),
+      individualComplete:p.individualComplete===true && p.individualProperties?.length===6 && individual.every(Number.isInteger),
+      enhanced:p.individualProperties?.some(v=>v.enhancedCount>0) ? true :
+        p.individualProperties?.length===6 && p.individualProperties.every(v=>v.enhancedCount===0) ? false : null,
+      natureId:Number.isSafeInteger(p.nature?.id)?p.nature.id:null,
+      location:typeof p.location==='string'?p.location:'unknown',
+      favorite:typeof p.favorite==='boolean'?p.favorite:null,rare:typeof p.rare==='boolean'?p.rare:null,
+      protectionUnknown:p.protectionUnknown!==false,baseEligible:p.baseEligible===true,
+      protectedReasons:Array.isArray(p.protectedReasons)?p.protectedReasons.map(String):null,
       personality:String(p.nature?.name||''),battleTeam,
       reserved:Boolean(battleTeam||p.battleProtected||p.battleReserved||p.reserved),
       unavailable:p.protectionUnknown!==false || !Array.isArray(p.protectedReasons) ||

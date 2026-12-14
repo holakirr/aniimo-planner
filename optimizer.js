@@ -3,6 +3,9 @@ import {getJobs} from './staffing.js';
 import {getOwnedAniimo,getCatalogCandidates,getBaseCandidates} from './roster.js';
 import {hasWorkTalent} from './roster-recommendations.js';
 import {limits} from './crew.js';
+import {rates,rateInput,hourlyReport,hourly,deliveryAdvice,compareOutput} from './analytics-flow.js';
+import {analyzeCrew} from './analytics-crew.js';
+import {simulate} from './simulation.js';
 import {calculatePower} from './power.js';
 
 const goals = [
@@ -84,11 +87,75 @@ function compare(plan,next,ctx,crewMatcher){
   return {moves,recipes,team,metrics};
 }
 
+function forecast(plan,next,ctx){
+  const [before,after]=[plan,next].map(scope=>{
+    const crew=analyzeCrew(scope,ctx);
+    const result=simulate(scope,{...ctx,blocked:crew.blocked});
+    const report=hourlyReport(scope,ctx,crew,result);
+    return {...report,crew,staffed:scope.workers.length>0,notes:result.notes};
+  });
+  const output=compareOutput(before,after,ctx);
+  const metrics=[];
+  function metric(label,get){
+    metrics.push({label,before:hourly(get(before)),after:hourly(get(after))});
+  }
+  if(before.staffed||after.staffed){
+    metric('Заняты на производстве',r=>r.staffed?r.crew.assigned:null);
+    metric('Постройки без команды',r=>r.staffed?r.crew.blocked.size:null);
+    metric('Свободные переносчики',r=>r.staffed?r.crew.carriers:null);
+  }
+  if(ctx.carrierRate)metric('Нужно переносчиков',r=>r.carriers);
+  if(before.incomplete||after.incomplete)metric('Рецепты без расчёта времени',r=>r.incomplete);
+  return {before,after,output,metrics};
+}
+
+function showForecast(root,{before,after,output}){
+  if(!output.length)return;
+  const panel=node('section',undefined,'opt-flow');
+  panel.append(node('h3','Выпуск в час'),node('p','Среднее за сутки при одинаковых начальных запасах. Электроснабжение, время доставки и бонусы не учтены.'));
+  if(!before.staffed||!after.staffed){
+    panel.append(node('p',!before.staffed&&!after.staffed?'Состав пуст. Показан выпуск без ограничения по работникам.':
+      (!before.staffed?'До изменений':'После изменений')+' состав пуст. Этот вариант рассчитан без ограничения по работникам.','opt-warning'));
+  }
+  if(before.incomplete||after.incomplete){
+    panel.append(node('p','Прочерк означает, что не хватает данных для рецепта или связанной цепочки. Укажи скорость работы для рецептов без таймера.','opt-warning'));
+  }
+  const table=node('table');
+  const head=table.createTHead().insertRow();
+  for(const name of ['Продукт','До','После','Разница'])head.append(node('th',name));
+  const body=table.createTBody();
+  for(const {name,start,end,delta} of output){
+    const row=body.insertRow();
+    row.append(node('th',name));
+    for(const value of [start,end])row.insertCell().textContent=hourly(value);
+    const diff=row.insertCell();
+    diff.textContent=(delta>0?'+':'')+hourly(delta);
+    if(delta)diff.className=delta>0?'opt-gain':'opt-loss';
+  }
+  panel.append(table);
+  if(body.rows.length>5){
+    const more=button('Показать все продукты ('+body.rows.length+')',()=>toggle(more.getAttribute('aria-expanded')!=='true'));
+    function toggle(open){
+      for(const row of Array.from(body.rows).slice(5))row.hidden=!open;
+      more.setAttribute('aria-expanded',String(open));
+      more.textContent=open?'Свернуть таблицу':'Показать все продукты ('+body.rows.length+')';
+    }
+    toggle(false);
+    panel.append(more);
+  }
+  panel.append(node('p',deliveryAdvice(after,after.crew,after.staffed)));
+  section(panel,'Узкие места после изменений',after.issues,after.issues.length<=3);
+  section(panel,'Узкие места до изменений',before.issues);
+  section(panel,'Навыки после изменений · число построек',[...after.crew.needs].map(([key,n])=>key+' · '+n));
+  section(panel,'Как рассчитан выпуск',[...new Set([...before.notes,...after.notes,...after.crew.notes])]);
+  root.append(panel);
+}
+
 export async function optimize(plan,ctx){
   const [{optimizeRecipes},{optimizeLayout},{optimizeCrew,crewMatcher}]=await Promise.all([
     import('./optimize-recipes.js'),import('./optimize-layout.js'),import('./optimize-crew.js')
   ]);
-  ctx={...ctx,originalPlan:plan};
+  ctx={...ctx,originalPlan:plan,hours:24,owned:ctx.owned??ctx.candidates};
   const next=structuredClone(plan);
   const recipes=optimizeRecipes(next,ctx);
   next.items=recipes.items;
@@ -101,10 +168,11 @@ export async function optimize(plan,ctx){
   const diff=compare(plan,next,ctx,crewMatcher);
   layout.metrics=layout.metrics.filter(m=>!['Переносы','Электроподключение','Дефицит мощности'].includes(m.label));
   recipes.metrics=recipes.metrics.filter(m=>m.label!=='Смены рецепта');
-  if(ctx.demo)crew.metrics=[];
+  const projection=forecast(plan,next,ctx);
+  crew.metrics=ctx.demo?[]:crew.metrics.filter(m=>m.label!=='На переноске');
   const parts=[recipes,layout,crew];
   if(diff.team.length)crew.notes.push('Указаны подходящие работы. Место работы в игре не закрепляется.');
-  return {next,...diff,metrics:[...parts.flatMap(p=>p.metrics),...diff.metrics],notes:parts.flatMap(p=>p.notes)};
+  return {next,...diff,projection,metrics:[...projection.metrics,...parts.flatMap(p=>p.metrics),...diff.metrics],notes:parts.flatMap(p=>p.notes)};
 }
 
 export function openOptimizer(plan,context,commit){
@@ -121,7 +189,13 @@ export function openOptimizer(plan,context,commit){
   for(const [key,name] of goals)goal.add(new Option(name,key));
   goal.querySelector('[value=rv]').disabled=plan.rv>=limits.length;
   goalLabel.append(goal);productLabel.append(product);productLabel.hidden=true;
-  fields.append(goalLabel,productLabel);
+  const speed=rateInput('workloadRate'),delivery=rateInput('carrierRate');
+  const speedLabel=node('label','Работа, ед./с'),deliveryLabel=node('label','Один переносчик, ед./ч');
+  speedLabel.append(speed);deliveryLabel.append(delivery);
+  const parameters=node('details',undefined,'opt-rates'),inputs=node('div');
+  inputs.append(speedLabel,deliveryLabel);
+  parameters.append(node('summary','Скорости для прогноза'),inputs);
+  fields.append(goalLabel,productLabel,parameters);
   const run=button('Рассчитать',calculate,'primary'),save=button('Сохранить в черновик',apply,'primary');
   save.hidden=true;run.disabled=true;
   actions.append(button('Отмена',close),run,save);
@@ -141,7 +215,7 @@ export function openOptimizer(plan,context,commit){
     results.replaceChildren(node('p','RV '+plan.rv+' · '+plan.items.length+' построек. Расчёт использует текущую карту и запасы из раздела «Развитие RV». Покупок не будет.'));
     if(ctx?.demo)results.append(node('p','Коллекция пуста. Покажем подходящие формы из каталога, состав останется прежним.'));
   }
-  goal.onchange=product.onchange=reset;
+  goal.onchange=product.onchange=speed.oninput=delivery.oninput=reset;
   function fail(text){results.replaceChildren(node('p',text));save.hidden=true;run.hidden=false;}
   async function prepare(){
     if(!plan.items.length){fail('Добавь постройки или выбери расстановку по RV.');return;}
@@ -165,10 +239,16 @@ export function openOptimizer(plan,context,commit){
   }
   async function calculate(){
     if(goal.disabled)return;
-    run.disabled=goal.disabled=product.disabled=true;
+    if(!speed.validity.valid||!delivery.validity.valid){
+      parameters.open=true;
+      form.reportValidity();return;
+    }
+    rates.workloadRate=Number(speed.value);rates.carrierRate=Number(delivery.value);
+    parameters.open=false;
+    run.disabled=goal.disabled=product.disabled=speed.disabled=delivery.disabled=true;
     results.textContent='Сравниваем варианты…';
     try{
-      proposal=await optimize(plan,{...ctx,goal:goal.value,product:goal.value==='product'?product.value:''});
+      proposal=await optimize(plan,{...ctx,...rates,goal:goal.value,product:goal.value==='product'?product.value:''});
       const {metrics,notes,moves,recipes,team}=proposal;
       const changed=moves.length+recipes.length+team.length;
       results.replaceChildren(node('h3',changed?'Что изменится':'Не нашли полезных изменений'));
@@ -178,6 +258,7 @@ export function openOptimizer(plan,context,commit){
         const card=node('div');card.append(node('span',label),node('strong',before+' → '+after));cards.append(card);
       }
       if(cards.children.length)results.append(cards);
+      showForecast(results,proposal.projection);
       if(moves.length)renderCompareMaps(results,plan.items,proposal.next.items,context.buildings);
       const same=metrics.filter(m=>String(m.before)===String(m.after)&&m.before!=='0 из 0');
       section(results,'Без изменений',same.map(m=>m.label+' · '+m.before));
@@ -189,7 +270,7 @@ export function openOptimizer(plan,context,commit){
       results.append(node('p','Это оценка по справочникам. Реальные простои и сезонные бонусы могут изменить результат. Меняется только локальный черновик.'));
       results.scrollTop=0;save.hidden=!changed;run.hidden=true;
     }catch(error){fail('Не удалось рассчитать план. '+error.message);}
-    finally{run.disabled=goal.disabled=product.disabled=false;}
+    finally{run.disabled=goal.disabled=product.disabled=speed.disabled=delivery.disabled=false;}
   }
   function apply(){
     if(!proposal)return;

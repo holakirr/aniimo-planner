@@ -205,3 +205,10 @@
     padding: .65rem .75rem;
   }
 }
+
+.an-panel .an-warning {
+  padding: .6rem .8rem;
+  background: #fff0cf;
+  color: #704507;
+  border-radius: .55rem;
+}

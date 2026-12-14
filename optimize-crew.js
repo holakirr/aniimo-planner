@@ -132,7 +132,7 @@ export function optimizeCrew(plan, ctx) {
   const fixed = new Set(currentIds.filter(id=>!pool.has(id) && plan.incumbents?.includes(id) &&
     ctx.owned?.some(p=>p.id===id && !p.reserved && !p.battleTeam && !p.battleProtected && !p.battleReserved)));
   const {match, pinned} = crewMatcher(plan, ctx, pool);
-  const capacity = Math.max(0, limit - fixed.size - pinned.size);
+  const capacity = Math.max(0, limit - new Set([...fixed,...pinned]).size);
   const current = [...new Set(currentIds)].filter(id => pool.has(id) && !pinned.has(id));
   const incumbent = new Set(current);
   const candidates = Array.from(pool.values()).sort((a, b) => Number(incumbent.has(b.id)) - Number(incumbent.has(a.id)));

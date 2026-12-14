@@ -3,6 +3,7 @@ import {zoneControls,drawZones} from './zones.js';
 import {proposePower,pole,generator} from './power.js';
 import {snapshotButton} from './improve.js';
 import {drawCrew,limits as crewLimits} from './crew.js';
+import {canStayAtBase} from './roster-recommendations.js';
 import {getOwnedAniimo,getBaseCandidates} from './roster.js';
 import {drawPins,validPins} from './pins.js';
 import {getJobs,renderRecipeWorkers} from './staffing.js';
@@ -31,8 +32,8 @@ function initial() {
     ({instanceId:'starter-'+i, buildingId, x,z,level:1,rotation:0,recipeId:recipeId||''}))};
 }
 function allowedWorkers(ids,incumbents=[]) {
-  const available = new Set(getBaseCandidates().map(p=>p.id));
-  for(const p of getOwnedAniimo()) if(!p.reserved && incumbents.includes(p.id)) available.add(p.id);
+  const current = new Set(Array.isArray(incumbents) ? incumbents : []);
+  const available = new Set(getOwnedAniimo().filter(p=>canStayAtBase(p,current)).map(p=>p.id));
   return [...new Set(ids)].filter(id=>available.has(id));
 }
 export function getBasePlan() {

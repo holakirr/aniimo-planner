@@ -1,6 +1,7 @@
 import {getBasePlan} from './base.js';
 import {getJobs} from './staffing.js';
 import {getOwnedAniimo} from './roster.js';
+import {rates,rateInput,hourlyReport,hourly,deliveryAdvice,compareOutput} from './analytics-flow.js';
 import {simulate} from './simulation.js';
 import {optimizeProfit} from './profit.js';
 import {analyzeCrew} from './analytics-crew.js';
@@ -124,8 +125,7 @@ export async function renderAnalytics(root) {
   const goods = Object.entries(progress.items).map(([id,p])=>[id,p.name]).sort((a,b)=>a[1].localeCompare(b[1],'ru'));
   const hours = select([[1,'1 час'],[8,'8 часов'],[24,'Сутки'],[168,'Неделя']]);
   hours.value = '24';
-  const speed = el('input');
-  Object.assign(speed,{type:'number',min:'0',max:'1000000',step:'any',placeholder:'Неизвестна'});
+  const speed = rateInput('workloadRate'), delivery = rateInput('carrierRate');
   const product = select(goods);
   const quantity = el('input');
   Object.assign(quantity,{type:'number',min:'0',max:'999999999',step:'1',required:true});
@@ -138,9 +138,10 @@ export async function renderAnalytics(root) {
     const plan = getBasePlan();
     const owned = getOwnedAniimo();
     const {stock,completed} = readState(progress,recipes);
-    const ctx = {catalog,progress,jobs,buildings,owned,stock,hours:Number(hours.value),workloadRate:speed.validity.valid ? Number(speed.value) : 0};
+    const ctx = {catalog,progress,jobs,buildings,owned,stock,hours:Number(hours.value),...rates};
     const crew = analyzeCrew(plan,ctx);
     const result = simulate(plan,{...ctx,blocked:crew.blocked});
+    const report = hourlyReport(plan,ctx,crew,result);
     const rows = result.rows.filter(r=>r.recipeId);
     const priced = rows.filter(r=>r.margin!=null).length;
     const known = rows.filter(r=>r.capacity!=null && !crew.blocked.has(r.instanceId));
@@ -156,7 +157,7 @@ export async function renderAnalytics(root) {
     if (target) rv.value = String(target);
     rv.onchange = ()=>{target=Number(rv.value);refresh();};
     const controls = el('section','','an-controls');
-    controls.append(field('Период',hours),field('Скорость, ед./с',speed));
+    controls.append(field('Период',hours),field('Работа, ед./с',speed),field('Один переносчик, ед./ч',delivery));
     if (target) controls.append(field('Цель развития',rv));
     const comparison = panel('Сравнение рецептов');
     comparison.hidden = true;
@@ -171,7 +172,7 @@ export async function renderAnalytics(root) {
       return false;
     }
     controls.append(button('Оптимизировать прибыль',()=>{
-      if (!speed.reportValidity() || !current()) return;
+      if (!speed.reportValidity() || !delivery.reportValidity() || !current()) return;
       const proposal = optimizeProfit(plan,ctx);
       const changes = [];
       const items = plan.items.map((item,i)=>{
@@ -187,11 +188,17 @@ export async function renderAnalytics(root) {
       comparison.replaceChildren(el('h2','Сравнение рецептов'),list(proposal.notes));
       if (changes.length) {
         const trial = {...plan,items};
-        const after = simulate(trial,{...ctx,blocked:analyzeCrew(trial,ctx).blocked});
+        const trialCrew = analyzeCrew(trial,ctx);
+        const after = simulate(trial,{...ctx,blocked:trialCrew.blocked});
+        const forecast = hourlyReport(trial,ctx,trialCrew,after);
+        const output = compareOutput(report,forecast,ctx);
+        if (output.length) comparison.append(table(['Продукт','Сейчас, ед./ч','После, ед./ч','Разница, ед./ч'],
+          output.map(r=>[r.name,hourly(r.start),hourly(r.end),hourly(r.delta)])),
+          el('p','Прочерк означает, что для рецепта или связанной цепочки не хватает данных.'));
         comparison.append(el('p','Маржа за '+ctx.hours+' ч · '+fmt(result.margin)+' → '+fmt(after.margin)+' монет. Проверь остатки для развития и питание построек перед сменой рецептов.'),
           table(['Постройка · X, Z','Сейчас','Предложение'],changes),balances(after.stock,result.stock,'Текущие рецепты','С новыми рецептами'),
           group('an-actions',button('Сохранить рецепты в черновик',()=>{
-            if (!speed.reportValidity() || !current()) return;
+            if (!speed.reportValidity() || !delivery.reportValidity() || !current()) return;
             try {
               const raw = JSON.parse(localStorage.getItem(baseKey));
               if (raw && (raw.version!==1 || raw.rv!==plan.rv || !Array.isArray(raw.workers) || JSON.stringify(raw.items)!==JSON.stringify(plan.items))) throw new Error();
@@ -208,7 +215,7 @@ export async function renderAnalytics(root) {
     product.onchange = ()=>{quantity.value=stock[product.value]||0;};
     product.onchange();
     const edit = group('an-controls',field('Ресурс',product),field('Количество',quantity),button('Записать остаток',()=>{
-      if (!speed.reportValidity() || !quantity.reportValidity() || !current()) return;
+      if (!speed.reportValidity() || !delivery.reportValidity() || !quantity.reportValidity() || !current()) return;
       try {
         const saved = JSON.parse(localStorage.getItem(progressKey))||{};
         const next = {...saved.stock,[product.value]:Number(quantity.value)};
@@ -223,6 +230,19 @@ export async function renderAnalytics(root) {
       const entries = goods.filter(([id])=>(start[id]||0)!==(end[id]||0));
       return entries.length ? table(['Ресурс',left,right],entries.map(([id,n])=>[n,fmt(start[id]||0),fmt(end[id]||0)])) : el('p','Остатки не меняются.');
     }
+    const flow = panel('Производительность в час');
+    const flowRows = [...report.flows.values()].sort((a,b)=>b.missing-a.missing || a.name.localeCompare(b.name,'ru'));
+    if (flowRows.length) {
+      flow.append(el('p','Среднее за '+ctx.hours+' ч с учётом запасов. Баланс показывает, сколько остаётся после расхода на другие рецепты. Минус означает расход запасов. Модель не учитывает электроснабжение, время доставки и бонусы.'));
+      if (report.incomplete) flow.append(el('p','Рецептов без данных о времени или составе · '+report.incomplete+'. Расчёт их пропускает. Прочерк отмечает неизвестную скорость или дефицит, в том числе в связанных цепочках.','an-warning'));
+      if (report.issues.length) {
+        const issues = el('details');
+        issues.append(el('summary','Узкие места за '+ctx.hours+' ч · '+report.issues.length),list(report.issues));
+        flow.append(issues);
+      }
+      flow.append(table(['Ресурс','Выпуск/ч','Расход/ч','Баланс/ч','Дефицит для полной загрузки за '+ctx.hours+' ч'],
+        flowRows.map(r=>[r.name,hourly(r.perHour),hourly(r.consumed),hourly(r.net),hourly(r.unknown || r.unknownUse ? null : r.missing)])));
+    } else flow.append(link('Выбрать рецепты на карте','#base'));
     const production = panel('Выпуск и простои');
     production.append(el('p','RV '+plan.rv+(plan.example?' · Пример базы':' · Местный черновик')+' · '+rows.length+' построек с рецептом. Без данных из игры. '+(ctx.workloadRate?'Скорость применяется к рецептам без таймера.':'Для рецептов без таймера нужна скорость работы.')),
       balances(result.stock,stock,'На складе','Через '+ctx.hours+' ч'));
@@ -234,28 +254,37 @@ export async function renderAnalytics(root) {
     const info = el('details');
     info.append(el('summary','Допущения расчёта'),list(result.notes));
     const team = panel('Команда и доставка');
+    if (crew.needs.size) {
+      const skills = el('details');
+      skills.append(el('summary','Какие навыки нужны'),el('p','Считаем постройки по минимальному уровню навыка. Один анимо может выполнить несколько этапов на своей постройке.'),
+        table(['Навык','Построек'],[...crew.needs].map(([key,n])=>[key,fmt(n)])));
+      team.append(el('p',deliveryAdvice(report,crew,plan.workers.length)),skills);
+    }
     team.append(list(crew.notes),group('an-actions',link('Состав базы','#base'),link('Мои анимо','#roster')));
     message.textContent = notice;
     message.hidden = !notice;
     const kpis = group('an-kpis',kpi('Загрузка',capacity?fmt(100*cycles/capacity)+' %':'—','Выполнено '+fmt(cycles)+' из '+fmt(capacity)+' возможных циклов с известным временем и доступным составом'),
       kpi('Выпуск',fmt(priced ? result.gross : null),'В монетах по базовым ценам, включая промежуточные продукты'),
       kpi('Маржа',fmt(priced ? result.margin : null),'Выпуск за вычетом сырья. В расчёт вошло '+priced+' из '+rows.length+' рецептов в плане'),
-      kpi('Переносчики',plan.workers.length?fmt(crew.carriers):'—',plan.workers.length ? 'Занято на производстве '+crew.assigned+' из '+plan.workers.length : 'Состав не задан. Расчёт без ограничений по работникам.'));
+      kpi('Свободные переносчики',plan.workers.length?fmt(crew.carriers):'—',plan.workers.length ? 'Занято на производстве '+crew.assigned+' из '+plan.workers.length : 'Состав не задан. Расчёт без ограничений по работникам.'));
     const overview = panel('Прогноз на '+ctx.hours+' ч');
-    overview.append(store,info,group('an-actions',button('К выпуску',()=>production.scrollIntoView()),button('К развитию RV',()=>developmentPanel.scrollIntoView())));
+    overview.append(store,info,group('an-actions',button('К выпуску',()=>flow.scrollIntoView()),button('К развитию RV',()=>developmentPanel.scrollIntoView())));
     const developmentPanel = development(plan,ctx,target,completed,result.stock,sources,planFormulas(progress.items,recipes,sources,plan));
-    page.replaceChildren(controls,message,comparison,kpis,overview,team,production,developmentPanel);
+    page.replaceChildren(controls,message,comparison,kpis,overview,flow,team,production,developmentPanel);
   }
   hours.onchange = ()=>refresh();
-  speed.oninput = ()=>{
-    if (!speed.validity.valid) {
+  speed.oninput = delivery.oninput = event=>{
+    if (!speed.validity.valid || !delivery.validity.valid) {
       page.querySelectorAll('button').forEach(b=>{b.disabled=true;});
       message.hidden=false;
-      message.textContent='Укажи скорость от 0 до 1 000 000 ед./с. Показан предыдущий расчёт.';
+      message.textContent='Укажи скорость от 0 до 1 000 000. Показан предыдущий расчёт.';
       return;
     }
+    rates.workloadRate = Number(speed.value);
+    rates.carrierRate = Number(delivery.value);
+    const input = event.target;
     refresh();
-    speed.focus({preventScroll:true});
+    input.focus({preventScroll:true});
   };
   refresh();
 }

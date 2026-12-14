@@ -1,0 +1,14 @@
+.aniimo-selection {display:grid;grid-template-columns:minmax(0,1fr);gap:.9rem}
+.aniimo-selection p,.aniimo-selection h3 {margin:0}
+.selection-tools {display:flex;flex-wrap:wrap;gap:.45rem}
+.selection-tools input {flex:1;min-width:min(100%,14rem)}
+.selection-tools button {font-size:.9rem}
+.selection-grid {display:grid;gap:.8rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}
+.selection-card {display:grid;align-content:start;gap:.45rem;border:1px solid var(--line);border-radius:16px;background:var(--cream);padding:1rem;font-size:.9rem;overflow-wrap:anywhere}
+.selection-card header {display:flex;align-items:center;gap:.75rem}
+.selection-card img {width:64px;height:64px;object-fit:contain;background:#e6eee0;border-radius:16px}
+.selection-card small {font-size:.83rem;color:var(--muted)}
+.selection-card summary {cursor:pointer;font-weight:600}
+.selection-card details p {margin-top:.4rem}
+.selection-score {font-weight:650;color:var(--green)}
+.selection-step {background:#e8f1e4;padding:.55rem .7rem;border-radius:9px}

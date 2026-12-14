@@ -1,7 +1,7 @@
 import {readJournal} from './journal.js';
 import {validPins} from './pins.js';
 import {importLimit} from './layout-file.js';
-import {isBattleReserve,canWorkAtBase} from './roster-recommendations.js';
+import {canStayAtBase} from './roster-recommendations.js';
 import {readCollection,mergeCollection} from './collection-import.js';
 import {getBasePlan,positionIssue} from './base.js';
 import {limits} from './crew.js';
@@ -151,7 +151,7 @@ function prepare(data,screen,ctx,raw,replace) {
     }
     const workers=plan.workers.filter(id=>{
       const pet=people.get(id);
-      return pet && !isBattleReserve(pet) && (incumbents.has(id)||canWorkAtBase(pet));
+      return pet && canStayAtBase(pet,incumbents);
     });
     const describe=id=>(people.get(id)?.name||'Анимо')+' · №'+String(id).slice(-6);
     if (workers.length<plan.workers.length) notes.push('Исключено по защите или недоступности · '+(plan.workers.length-workers.length));

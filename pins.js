@@ -1,9 +1,10 @@
-import {canWorkAtBase, workRank} from './roster-recommendations.js';
+import {canWorkAtBase, canStayAtBase, workRank} from './roster-recommendations.js';
 
 function pinRules(plan, owned, jobs) {
   const members = new Set(plan.workers);
+  const incumbents = new Set(Array.isArray(plan.incumbents) ? plan.incumbents : []);
   const workers = new Map(owned.filter(worker =>
-    worker && typeof worker.id === 'string' && worker.id && members.has(worker.id) && canWorkAtBase(worker)
+    worker && typeof worker.id === 'string' && worker.id && members.has(worker.id) && canStayAtBase(worker,incumbents)
   ).map(worker => [worker.id,worker]));
   const stagesByRecipe = new Map();
   const facilities = new Map();
@@ -119,7 +120,7 @@ export function drawPins(root, plan, owned, buildings, jobs, commit) {
       const candidates = eligible.get(id);
       let shown = 0;
       for (const {worker,skills} of candidates) {
-        if (worker.id !== assigned && taken.has(worker.id)) continue;
+        if (worker.id !== assigned && (!canWorkAtBase(worker) || taken.has(worker.id))) continue;
         const ranks = [...skills].map(([skill,rank]) => skill + ' ' + rank).join(', ');
         select.append(new Option((worker.name || 'Анимо') + ' · №' + worker.id.slice(-6) + ' · ' + ranks,worker.id));
         shown++;
@@ -140,7 +141,7 @@ export function drawPins(root, plan, owned, buildings, jobs, commit) {
         if (workerId === assigned) return;
         const next = new Map(pins);
         if (!workerId) next.delete(id);
-        else if (!taken.has(workerId) && candidates.some(({worker}) => worker.id === workerId)) next.set(id,workerId);
+        else if (!taken.has(workerId) && candidates.some(({worker}) => worker.id === workerId && canWorkAtBase(worker))) next.set(id,workerId);
         else {
           select.value = assigned;
           return;

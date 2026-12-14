@@ -148,10 +148,6 @@ export function simulate(plan, ctx) {
       row.reason = 'Рецепт не выбран.';
       return row;
     }
-    if (blocked.has(instanceId)) {
-      row.reason = 'Нет назначенных работников.';
-      return row;
-    }
     if (item.buildingId && buildings.size) {
       const level = buildings.get(item.buildingId)?.levels.find(level => level.level === item.level);
       if (!level?.recipes.includes(recipeId) || level.rv > plan.rv) {
@@ -164,6 +160,11 @@ export function simulate(plan, ctx) {
     if (!recipe) {
       row.capacity = null;
       row.reason = 'Нет данных о сырье или выпуске рецепта.';
+      return row;
+    }
+    row.recipe = recipe;
+    if (blocked.has(instanceId)) {
+      row.reason = 'Нет назначенных работников.';
       return row;
     }
     const timer = cycleTimers[recipeId];

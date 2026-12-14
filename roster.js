@@ -102,9 +102,9 @@ export async function renderRoster(root) {
   const mounted = h('section', undefined, 'roster');
   root.replaceChildren(mounted);
   mounted.setAttribute('aria-label', 'Анимо');
-  let forms;
+  let forms, getBasePlan;
   try {
-    forms = await catalog();
+    [forms, {getBasePlan}] = await Promise.all([catalog(), import('./base.js')]);
   } catch {
     mounted.append(h('p', 'Не удалось загрузить каталог.'), btn('Повторить', () => renderRoster(root)));
     return;
@@ -264,6 +264,9 @@ export async function renderRoster(root) {
             return null;
           }
           merged[key] = edited[key];
+          if (key==='talents' || key==='personality') merged.talentsComplete=false;
+          if (key==='talents') merged.talentDetails=[];
+          if (key==='personality') merged.natureId=null;
         }
         const values = [...(latest.individual || [])];
         for (let i = 0; i < individualStats.length; i++) {
@@ -274,6 +277,7 @@ export async function renderRoster(root) {
             return null;
           }
           values[i] = edited.individual[i];
+          merged.individualComplete=false;
         }
         merged.individual = values;
         current[index] = merged;
@@ -412,6 +416,51 @@ export async function renderRoster(root) {
     if (filtered.length>visible) results.append(btn('Показать ещё',()=>{visible+=30;list();},'pet-more'));
   }
 
+  function recommendations(pets) {
+    const host=h('div');
+    results.replaceChildren(host);
+    const battle=tab==='Боевой отряд';
+    if (!pets.length) {
+      host.className='panel';
+      host.append(h('h2',battle?'Собери отряд из своих анимо':'Кого оставить и развивать'),
+        h('p','Загрузи снимок коллекции с талантами и индивидуальными параметрами или добавь анимо из каталога.'),
+        btn('Загрузить снимок',()=>input.click(),'primary'),btn('Открыть каталог',()=>changeTab('Каталог')));
+      return;
+    }
+    const plan=getBasePlan();
+    async function reserve(ids) {
+      const chosen=new Set(ids);
+      const saved=await changeCollection(current=>{
+        if (!host.isConnected || !mounted.contains(host) || !chosen.size || JSON.stringify(current)!==JSON.stringify(pets) ||
+            JSON.stringify(getBasePlan())!==JSON.stringify(plan)) {
+          status.textContent='Данные изменились. Открой подбор заново.';
+          return null;
+        }
+        const selected=current.filter(p=>chosen.has(p.id));
+        if (selected.length!==chosen.size || selected.some(p=>plan.workers.includes(p.id)||p.location==='home')) {
+          status.textContent='Проверь состав базы. Резерв не изменён.';
+          return null;
+        }
+        return current.map(p=>chosen.has(p.id)?{...p,reserved:true}:p);
+      });
+      if (saved && mounted.contains(host)) {
+        for(const pet of pets) if(chosen.has(pet.id)) pet.reserved=true;
+        status.textContent='Метка «Для боя» сохранена в браузере. В игре отряд не изменился.';
+      }
+      return saved;
+    }
+    host.textContent='Подбираем анимо…';
+    const module=battle?import('./battle-team.js'):import('./selection.js');
+    module.then(view=>{
+      if(!mounted.contains(host))return;
+      host.replaceChildren();
+      if(battle)view.renderBattleTeam(host,pets,byId,plan,reserve);
+      else view.renderSelection(host,pets,byId,plan);
+    }).catch(()=>{
+      host.replaceChildren(h('p','Не удалось открыть подбор.'),btn('Повторить',draw));
+    });
+  }
+
   function draw() {
     for(const pet of records()) {
       if(!byId.has(pet.formId)) byId.set(pet.formId,{id:pet.formId,name:pet.species||pet.name,
@@ -420,13 +469,15 @@ export async function renderRoster(root) {
     const existing = new Set(records().map(item=>'p:'+item.id));
     compare = compare.filter(key=>existing.has(key) || (key.startsWith('f:') && byId.has(key.slice(2))));
     tabs.replaceChildren();
-    for (const item of ['Каталог','Коллекция',...(journal.size?['Журнал']:[]),'Сравнение']) {
-      const count = item==='Журнал' ? journal.size : item==='Коллекция' ? records().length : item==='Сравнение' ? compare.length : forms.length;
-      const button = btn(item+' · '+count,()=>changeTab(item),item===tab ? 'active':'');
+    const pets=records();
+    for (const item of ['Каталог','Коллекция',...(journal.size?['Журнал']:[]),'Сравнение','Отбор','Боевой отряд']) {
+      const count = item==='Журнал' ? journal.size : item==='Коллекция' ? pets.length : item==='Сравнение' ? compare.length : item==='Каталог' ? forms.length : null;
+      const button = btn(count===null?item:item+' · '+count,()=>changeTab(item),item===tab ? 'active':'');
       button.setAttribute('aria-pressed',String(item===tab)); tabs.append(button);
     }
     tabs.append(btn('Импорт коллекции',()=>input.click()));
     filters.replaceChildren();
+    if (tab==='Отбор'||tab==='Боевой отряд') return recommendations(pets);
     if (tab!=='Сравнение') {
       const search = h('input');
       search.type='search'; search.value=query; search.placeholder='Имя или форма';

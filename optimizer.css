@@ -470,3 +470,59 @@ button.cm-move {
     display: none;
   }
 }
+
+.opt-rates {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.opt-rates summary {
+  cursor: pointer;
+  padding-block: .6rem;
+  color: var(--green);
+  font-weight: 650;
+}
+.opt-rates div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+  align-items: end;
+}
+.opt-rates input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 1rem;
+}
+.opt-flow {
+  margin-bottom: .85rem;
+  padding: .8rem;
+  background: #f4f8ef;
+  border: 1px solid #cad7bd;
+  border-radius: 12px;
+}
+.opt-flow table {
+  width: 100%;
+  margin-bottom: .8rem;
+  border-collapse: collapse;
+  text-align: end;
+  font-size: .9rem;
+  font-variant-numeric: tabular-nums;
+}
+.opt-flow :is(th,td) {
+  padding: .48rem .2rem;
+  border-bottom: 1px solid #d5e0d1;
+}
+.opt-flow th:first-child {text-align: start}
+.opt-flow thead {background: #e4efdf}
+.opt-gain {color: #10613a}
+.opt-loss {color: #9c3d13}
+.opt-flow .opt-warning {
+  padding: .55rem;
+  border-radius: .5rem;
+  color: #704507;
+  background: #fff0cf;
+}
+@media (max-height: 660px) {
+  .opt-form:has(.opt-rates[open]) {max-height: none}
+  .opt-form:has(.opt-rates[open]) .opt-results {overflow: visible}
+}
