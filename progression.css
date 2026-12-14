@@ -49,3 +49,13 @@
 .pg-supply-option .pg-blocker {color:#92400e}
 .pg-sale-value {display:block;border-top:1px solid var(--line);margin-top:.45rem;padding-top:.45rem;font-size:.8rem;color:var(--muted)}
 .pg-conditions h4 {margin:.65rem 0 .25rem}
+.pg-steps h2,.pg-steps p {margin:0 0 .45rem}
+.pg-step-total {font-weight:650;color:var(--green)}
+.pg-steps details {border-top:1px solid var(--line);margin-top:.7rem;padding-top:.7rem}
+.pg-steps summary {cursor:pointer;font-weight:650}
+.pg-steps ol {margin:.75rem 0;padding-left:1.55rem;font-size:.9rem}
+.pg-steps ol li {padding:.2rem .3rem}
+.pg-steps ol li::marker {color:var(--green);font-weight:650}
+.pg-steps ol span {display:block;color:var(--muted);font-size:.84rem}
+.pg-step-needs {display:flex;flex-wrap:wrap;gap:.45rem;list-style:none;padding:0;margin:.65rem 0}
+.pg-step-needs li {background:var(--paper);border-radius:8px;font-size:.85rem;padding:.38rem .55rem}

@@ -1,3 +1,4 @@
+@import "./evolution.css";
 @import "./selection.css";
 @import "./battle-team.css";
 .roster {display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}

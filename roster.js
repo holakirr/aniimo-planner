@@ -114,7 +114,8 @@ export async function renderRoster(root) {
   const elements = [...new Set(forms.flatMap(form => form.elements))].sort();
   const jobs = [...new Set(forms.flatMap(form => Object.keys(form.jobs)))].sort();
   const journal=new Set(loadList('aniimo.companion.journal.v1'));
-  let tab = journal.size && location.hash==='#roster?journal=1' ? 'Журнал' : 'Каталог', query = '', element = '', job = '', reserveFilter = '', visible = 30;
+  let tab = location.hash==='#roster?evolution=1' ? 'Эволюция' : journal.size && location.hash==='#roster?journal=1' ? 'Журнал' : 'Каталог', query = '', element = '', job = '', reserveFilter = '', visible = 30;
+  let selectedPetId;
   let compare = loadList(comparisonKey).filter(key => typeof key === 'string').slice(0, 3);
 
   const tabs = h('div', undefined, 'toolbar roster-tabs');
@@ -169,7 +170,8 @@ export async function renderRoster(root) {
     finally {input.value='';}
   };
 
-  function changeTab(next) {
+  function changeTab(next, petId) {
+    selectedPetId=petId;
     tab = next; visible = 30; query = ''; element = ''; job = ''; reserveFilter = '';
     status.textContent = '';
     draw();
@@ -421,8 +423,8 @@ export async function renderRoster(root) {
   function recommendations(pets) {
     const host=h('div');
     results.replaceChildren(host);
-    const battle=tab==='Боевой отряд';
-    if (!pets.length) {
+    const battle=tab==='Боевой отряд', evolution=tab==='Эволюция';
+    if (!pets.length && !evolution) {
       host.className='panel';
       host.append(h('h2',battle?'Собери отряд из своих анимо':'Кого оставить и развивать'),
         h('p','Загрузи снимок коллекции с талантами и индивидуальными параметрами или добавь анимо из каталога.'),
@@ -452,14 +454,18 @@ export async function renderRoster(root) {
       return saved;
     }
     host.textContent='Подбираем анимо…';
-    const module=battle?import('./battle-team.js'):import('./selection.js');
+    const module=evolution?import('./evolution.js'):battle?import('./battle-team.js'):import('./selection.js');
     module.then(view=>{
       if(!mounted.contains(host))return;
       host.replaceChildren();
+      if(evolution)return view.renderEvolution(host,pets,byId,plan,selectedPetId);
       if(battle)view.renderBattleTeam(host,pets,byId,plan,reserve);
-      else view.renderSelection(host,pets,byId,plan);
+      else view.renderSelection(host,pets,byId,plan,id=>{
+        changeTab('Эволюция',id);
+        tabs.querySelector('[aria-pressed=true]')?.focus();
+      });
     }).catch(()=>{
-      host.replaceChildren(h('p','Не удалось открыть подбор.'),btn('Повторить',draw));
+      host.replaceChildren(h('p',evolution?'Не удалось загрузить справочник эволюций.':'Не удалось открыть подбор.'),btn('Повторить',draw));
     });
   }
 
@@ -473,14 +479,14 @@ export async function renderRoster(root) {
     tabs.replaceChildren();
     const pets=records();
     notice.hidden=!pets.some(p=>typeof p.unavailable==='boolean' && p.location===undefined);
-    for (const item of ['Каталог','Коллекция',...(journal.size?['Журнал']:[]),'Сравнение','Отбор','Боевой отряд']) {
+    for (const item of ['Каталог','Коллекция',...(journal.size?['Журнал']:[]),'Сравнение','Отбор','Эволюция','Боевой отряд']) {
       const count = item==='Журнал' ? journal.size : item==='Коллекция' ? pets.length : item==='Сравнение' ? compare.length : item==='Каталог' ? forms.length : null;
       const button = btn(count===null?item:item+' · '+count,()=>changeTab(item),item===tab ? 'active':'');
       button.setAttribute('aria-pressed',String(item===tab)); tabs.append(button);
     }
     tabs.append(btn('Импорт коллекции',()=>input.click()));
     filters.replaceChildren();
-    if (tab==='Отбор'||tab==='Боевой отряд') return recommendations(pets);
+    if (tab==='Отбор'||tab==='Эволюция'||tab==='Боевой отряд') return recommendations(pets);
     if (tab!=='Сравнение') {
       const search = h('input');
       search.type='search'; search.value=query; search.placeholder='Имя или форма';

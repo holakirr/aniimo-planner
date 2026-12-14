@@ -192,6 +192,8 @@ export function optimizeRecipes(plan, ctx) {
           const result = assess(assignments);
           const nextScore = goalScore(goal, result);
           if (!moreUseful(nextScore, score)) continue;
+          if (ctx.allowRecipes && !ctx.allowRecipes(items.map((item,i) =>
+            assignments[i] ? {...item,recipeId:assignments[i]} : item))) continue;
           after = result;
           score = nextScore;
           best = id;
@@ -241,5 +243,9 @@ export function optimizeRecipes(plan, ctx) {
   }
   if (goal === 'balanced') metrics.push(metric('Виды основного выпуска', before.diversity, after.diversity));
   notes.push('Подбор учитывает уровень постройки и RV. Рецепты с известными условиями открытия или сезоном сохраняются только там, где уже были выбраны.');
-  return {items, metrics, notes};
+  const tradeoff=[
+    after.inputUnits>before.inputUnits && 'Расход сырья за цикл базы вырастет · '+number.format(before.inputUnits)+' → '+number.format(after.inputUnits)+' ед.',
+    after.queue>before.queue && 'Очередь по назначенным этапам станет длиннее · '+number.format(before.queue)+' → '+number.format(after.queue)+' цикл.'
+  ].filter(Boolean).join(' ');
+  return {items, metrics, notes, tradeoff};
 }

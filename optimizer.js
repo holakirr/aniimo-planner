@@ -1,3 +1,4 @@
+import {supplierGuard,compareSupply} from './optimize-supply.js';
 import {renderCompareMaps} from './compare-map.js';
 import {getJobs} from './staffing.js';
 import {getOwnedAniimo,getCatalogCandidates,getBaseCandidates} from './roster.js';
@@ -87,13 +88,14 @@ function compare(plan,next,ctx,crewMatcher){
   return {moves,recipes,team,metrics};
 }
 
-function forecast(plan,next,ctx){
-  const [before,after]=[plan,next].map(scope=>{
+function project(scope,ctx){
     const crew=analyzeCrew(scope,ctx);
     const result=simulate(scope,{...ctx,blocked:crew.blocked});
     const report=hourlyReport(scope,ctx,crew,result);
     return {...report,crew,staffed:scope.workers.length>0,notes:result.notes};
-  });
+}
+function forecast(before,next,ctx){
+  const after=project(next,ctx);
   const output=compareOutput(before,after,ctx);
   const metrics=[];
   function metric(label,get){
@@ -152,27 +154,75 @@ function showForecast(root,{before,after,output}){
 }
 
 export async function optimize(plan,ctx){
-  const [{optimizeRecipes},{optimizeLayout},{optimizeCrew,crewMatcher}]=await Promise.all([
+  const [{optimizeRecipes},{optimizeLayout,siteGuard,climateMetric},{optimizeCrew,crewMatcher}]=await Promise.all([
     import('./optimize-recipes.js'),import('./optimize-layout.js'),import('./optimize-crew.js')
   ]);
   ctx={...ctx,originalPlan:plan,hours:24,owned:ctx.owned??ctx.candidates};
-  const next=structuredClone(plan);
-  const recipes=optimizeRecipes(next,ctx);
-  next.items=recipes.items;
-  const layout=optimizeLayout(next,ctx);
-  next.items=layout.items;
-  const crew=optimizeCrew(next,ctx);
-  next.workers=ctx.demo?plan.workers.slice():crew.workers;
+  const layout=optimizeLayout(plan,ctx);
+  const checkSite=siteGuard(plan,ctx), checkSuppliers=supplierGuard(plan.items,ctx.catalog);
+  const rejected=new Set();
+  const allowRecipes=items=>{
+    const reason=checkSuppliers(items)||checkSite(items);
+    if(reason)rejected.add(reason);
+    return !reason;
+  };
+  if(!allowRecipes(layout.items))throw Error('Не удалось сохранить подключения и условия для культур.');
+  const placed={...structuredClone(plan),items:layout.items};
+  const recipes=optimizeRecipes(placed,{...ctx,allowRecipes});
+  const baseline=project(plan,ctx);
+  const reserveCarriers=baseline.carriers??baseline.crew.carriers;
+  let tested=0;
+  function choose(items){
+    const scope={...placed,items};
+    const options=new Map();
+    function evaluate(workers){
+      const key=JSON.stringify(workers);
+      if(!options.has(key)){
+        const next={...scope,workers};
+        const projection=forecast(baseline,next,ctx);
+        const {reasons,score}=compareSupply(projection,ctx);
+        for(const reason of reasons)rejected.add(reason);
+        options.set(key,{next,projection,reasons,score});
+        tested++;
+      }
+      return options.get(key);
+    }
+    const compareCrew=ids=>evaluate(ids).score;
+    const crew=optimizeCrew(scope,{...ctx,compareCrew,reserveCarriers});
+    return {...evaluate(ctx.demo?plan.workers.slice():crew.workers),crew};
+  }
+  let choice=choose(recipes.items);
+  if(choice.reasons.length){
+    choice=choose(layout.items);
+    recipes.metrics=[];
+    recipes.notes=['Сохранены прежние рецепты. Смена ухудшала снабжение, доступность работников или выпуск по цели.'];
+  }
+  if(choice.reasons.length||!allowRecipes(choice.next.items))throw Error('Не удалось сохранить условия производства.');
+  const {next,projection,crew}=choice;
+  const decisions=['Проверено сочетаний рецептов и состава · '+tested+'.'];
+  if(rejected.size){
+    const reasons=[...rejected].sort((a,b)=>Number(a.startsWith('потеря поставщика'))-Number(b.startsWith('потеря поставщика')));
+    decisions.push('Причины отказа от других вариантов — '+reasons.slice(0,5).join(', ')+(reasons.length>5?' и ещё '+(reasons.length-5):'')+'.');
+  }
+  if(next.items===recipes.items&&recipes.tradeoff)decisions.push(recipes.tradeoff);
+  const losses=projection.output.filter(row=>row.delta<0);
+  if(losses.length)decisions.push('Снизится выпуск в час · '+losses.slice(0,4).map(r=>r.name+' '+hourly(r.delta)).join(', ')+(losses.length>4?' и ещё '+(losses.length-4):'')+'.');
+  if(projection.after.crew.carriers<baseline.crew.carriers)decisions.push('На доставке останется меньше анимо · '+baseline.crew.carriers+' → '+projection.after.crew.carriers+'.');
+  if(projection.after.carriers==null)decisions.push('Хватит ли переносчиков, неизвестно. Для оценки нужны длительность циклов и скорость переноски.');
+  if(projection.after.incomplete||baseline.incomplete)decisions.push('Для рецептов без времени проверены связи поставщиков. Выпуск и дефицит в связанных цепочках неизвестны.');
+  layout.metrics=layout.metrics.filter(m=>m.label!=='Условия для культур');
+  const climate=climateMetric(plan,next,ctx);
+  if(climate.unknown)decisions.push('У '+climate.unknown+' посадок нельзя определить температуру. Проверь режимы и пересечение зон обогрева и охлаждения.');
+  layout.metrics.push(climate);
   if(next.workers.length>limits[plan.rv-1]||new Set(next.workers).size!==next.workers.length||
     next.workers.some(id=>!ctx.candidates.some(p=>p.id===id)&&!plan.workers.includes(id)))throw Error('Проверь доступность анимо.');
   const diff=compare(plan,next,ctx,crewMatcher);
   layout.metrics=layout.metrics.filter(m=>!['Переносы','Электроподключение','Дефицит мощности'].includes(m.label));
   recipes.metrics=recipes.metrics.filter(m=>m.label!=='Смены рецепта');
-  const projection=forecast(plan,next,ctx);
   crew.metrics=ctx.demo?[]:crew.metrics.filter(m=>m.label!=='На переноске');
   const parts=[recipes,layout,crew];
   if(diff.team.length)crew.notes.push('Указаны подходящие работы. Место работы в игре не закрепляется.');
-  return {next,...diff,projection,metrics:[...projection.metrics,...parts.flatMap(p=>p.metrics),...diff.metrics],notes:parts.flatMap(p=>p.notes)};
+  return {next,...diff,projection,decisions,metrics:[...projection.metrics,...parts.flatMap(p=>p.metrics),...diff.metrics],notes:parts.flatMap(p=>p.notes)};
 }
 
 export function openOptimizer(plan,context,commit){
@@ -258,6 +308,7 @@ export function openOptimizer(plan,context,commit){
         const card=node('div');card.append(node('span',label),node('strong',before+' → '+after));cards.append(card);
       }
       if(cards.children.length)results.append(cards);
+      section(results,'Выбор варианта и компромиссы',proposal.decisions,true);
       showForecast(results,proposal.projection);
       if(moves.length)renderCompareMaps(results,plan.items,proposal.next.items,context.buildings);
       const same=metrics.filter(m=>String(m.before)===String(m.after)&&m.before!=='0 из 0');

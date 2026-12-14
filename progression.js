@@ -1,3 +1,4 @@
+import {upgradeSteps, renderUpgradeSteps} from './rv-steps.js';
 import {indexProduction, productionFor, renderSupply} from './supply.js';
 
 import {formatDuration, productionTargets} from './production.js';
@@ -84,8 +85,12 @@ export function planFormulas(items, byProduct, sources, plan) {
 // A primary harvest contributes wood or sand before we plan extra cycles
 // specifically for that by-product. On-hand stock is consumed once per item.
 export function calculateMaterials(items, goal, stock, overrides = {}) {
+  return materialRows(items, goal, stock, overrides, new Set());
+}
+
+function materialRows(items, goal, stock, overrides, external) {
   const edges = new Map();
-  const recipeFor = id => overrides[id] || items[id].recipe;
+  const recipeFor = id => external.has(id) ? undefined : overrides[id] || items[id].recipe;
   function collect(id) {
     if (edges.has(id)) return;
     const inputs = new Set(Object.keys(recipeFor(id)?.inputs || {}));
@@ -172,11 +177,11 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
     if (Number.isInteger(next) && Object.hasOwn(data.levels, next)) state.target = String(next);
   }
   let workloadRate = '';
-  let fromBase = false;
+  let fromBase = true;
+  if (Number(state.target) <= plan.rv) state.target = String(Object.hasOwn(data.levels,plan.rv+1) ? plan.rv+1 : plan.rv);
   if (!productName && !recipeId && Object.hasOwn(data.levels,targetRV) && Number(targetRV)>plan.rv) {
     state.mode = 'rv';
-    state.target = targetRV;
-    fromBase = true;
+    state.target = String(targetRV);
   }
   const fmt = n => number.format(n);
   const itemName = id => escapeText(data.items[id].name);
@@ -217,6 +222,14 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
     const goal = requirements();
     const ready = result.filter(row => goal[row.id] && row.available >= row.required).length;
     const isRV = state.mode === 'rv';
+    if (isRV) {
+      const steps = upgradeSteps({
+        levels:data.levels, items:data.items, from:startRV(), target:Number(state.target),
+        stock:state.stock, completed:state.completed, plan, sources, rate:Number(workloadRate),
+        calculate:(needs,stock,external=new Set())=>materialRows(data.items,needs,stock,planned,external),
+      });
+      renderUpgradeSteps(root.querySelector('.pg-steps'), steps, data.items, plan);
+    }
     if (!isRV) root.querySelector('.pg-goal b').textContent = fmt(state.quantity) + ' шт.';
     renderSupply(root.querySelector('.pg-supply'), result, data.items, sources, plan, {
       workloadRate: Number(workloadRate),
@@ -241,7 +254,7 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
   }
   function draw() {
     const rv = state.mode === 'rv';
-    const options = Object.keys(data.levels).map(id => '<option value="' + id + '"' + (id === state.target ? ' selected' : '') + '>RV ' + (Number(id)-1) + ' → ' + id + '</option>');
+    const options = Object.keys(data.levels).map(id => '<option value="' + id + '"' + (id === state.target ? ' selected' : '') + '>RV ' + (fromBase && plan.rv < Number(id) ? plan.rv : Number(id)-1) + ' → ' + id + '</option>');
     const choices = products.map(([id,item]) => '<option value="' + id + '"' + (id === state.product ? ' selected' : '') + '>' + escapeText(item.name) + '</option>');
     const body = rows().map(({id,available,recipe}) =>
       '<tr data-row="' + id + '"><th scope="row"><div class="pg-item">' + materialIcon(id) +
@@ -264,10 +277,11 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
       ? '<label><input type="checkbox" data-from-base' + (fromBase ? ' checked' : '') + '> Считать от RV ' + plan.rv + '</label>' : '';
     root.innerHTML = '<div class="pg-wrap">' + (missingProduct ? '<p role="status">Для продукта «' + escapeText(missingProduct) + '» в справочнике нет подтверждённого рецепта. Выбери другой продукт или рассчитай повышение RV.</p>' : '') + '<div class="pg-controls"><div role="group" aria-label="Цель расчёта" class="pg-modes">' +
       ['rv','product'].map((m,i) => '<button type="button" data-mode="' + m + '" aria-pressed="' + (state.mode === m) + '" class="' + (state.mode === m ? 'active' : '') + '">' + ['Повышение RV','Заказ на производство'][i] + '</button>').join('') +
-      '</div>' + (rv ? '<label>Переход уровня<select data-target>' + options.join('') + '</select></label>' + pathPicker :
+      '</div>' + (rv ? '<label>Цель<select data-target>' + options.join('') + '</select></label>' + pathPicker :
       '<label>Продукт<select data-product>' + choices.join('') + '</select></label>' + variantPicker + '<label>Нужно, шт.<input data-quantity type="number" min="1" max="' + MAX_QUANTITY + '" step="1" value="' + state.quantity + '"></label>') + '</div>' +
       '<p class="pg-save-error" role="status" hidden>Браузер не смог сохранить изменения. Они доступны до закрытия страницы.</p>' +
-      '<div class="pg-layout"><section class="pg-table-panel panel"><h2>Материалы и запасы</h2><p class="muted">Укажи запасы склада. Расход сырья пересчитается по всем ступеням производства.</p>' +
+      (rv ? '<section class="pg-steps panel"></section>' : '') +
+      '<div class="pg-layout"><section class="pg-table-panel panel"><h2>Материалы и запасы</h2><p class="muted">Укажи запасы склада. Расход сырья пересчитается по всем ступеням производства. '+(rv ? 'В таблице все материалы объединены в один заказ. План выше учитывает доступность построек и округляет циклы для каждого уровня.' : '')+'</p>' +
       '<label class="pg-workrate">Скорость для рабочих циклов, ед./с на постройку <input data-workrate type="number" min="0.001" max="1000000" step="any" inputmode="decimal" value="' + workloadRate + '" placeholder="Не задана"></label>' +
       '<div class="pg-scroll" tabindex="0" aria-label="Таблица материалов"><table><thead><tr><th>Материал</th><th>Нужно</th><th>На складе</th><th>Не хватает</th><th>Циклы</th></tr></thead><tbody>' + body.join('') +
       '</tbody></table></div><section class="pg-supply" aria-label="Производство по расстановке"></section></section><aside class="pg-side"><div class="pg-goal panel"><h2>' + (rv ? 'RV ' + startRV() + ' → RV ' + state.target : itemName(state.product)) +
@@ -322,6 +336,7 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
       const key = target.dataset.condition;
       state.completed = state.completed.filter(id => id !== key);
       if (target.checked) state.completed.push(key);
+      refreshNumbers();
       save();
       return;
     }
@@ -333,8 +348,11 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
     else if (target.matches('[data-quantity]')) {
       if (!whole(target.value, 1)) { target.value = state.quantity; return; }
       state.quantity = Number(target.value);
+      refreshNumbers();
+      save();
+      return;
     } else return;
-    const field = target.matches('[data-target]') ? '[data-target]' : target.matches('[data-product]') ? '[data-product]' : target.matches('[data-formula]') ? '[data-formula]' : '[data-quantity]';
+    const field = target.matches('[data-target]') ? '[data-target]' : target.matches('[data-product]') ? '[data-product]' : '[data-formula]';
     draw();save();root.querySelector(field).focus();
   });
 }

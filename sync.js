@@ -70,8 +70,13 @@ function snapshot(data,ctx,notes,keepDraft) {
       [x,z].every(v=>Number.isFinite(v)&&Math.abs(v)<=40&&Number.isInteger(v*4)),'Проверь координаты и поворот №'+instanceId);
     const raw=String(obj.recipeId||'');
     const recipeId=[raw,raw.slice(0,-1)].find(id=>row.recipes.includes(id))||'';
-    if (raw && raw!=='0' && !recipeId) notes.push('№'+instanceId+' · рецепт не найден в справочнике. Поле останется пустым.');
     const item={instanceId,buildingId,level,x,z,rotation:(angle%360+360)%360,recipeId};
+    const climateMode=(buildingId==='1040003' && ['45','46'].includes(raw)) ||
+      (buildingId==='1040004' && ['54','55'].includes(raw));
+    if (climateMode) item.sourceRecipe=Number(raw);
+    else if (raw && raw!=='0' && !recipeId) notes.push('№'+instanceId+' · рецепт не найден в справочнике. Поле останется пустым.');
+    const group=data.planning?.homeLinkMap?.[instanceId]?.groupId;
+    if (Number.isSafeInteger(group) && group>=0) item.snapshotGroup=group;
     const count=(counts.get(buildingId)||0)+1;
     const limit=importLimit(b,data.rv);
     check(row.rv<=data.rv && count<=limit,'Проверь уровень и лимит «'+b.name+'» на RV '+data.rv+'.');

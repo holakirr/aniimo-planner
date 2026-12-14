@@ -21,7 +21,7 @@ const goals={
 function climateState(items,size) {
   const sources=items.filter(item=>item.buildingId===lamp||thermal.has(item.buildingId));
   const rows=new Map();
-  let ready=0,total=0;
+  let ready=0,total=0,unknown=0;
   for(const item of items) {
     if(!crops.has(item.buildingId)) continue;
     const [w,h]=size(item);
@@ -30,18 +30,19 @@ function climateState(items,size) {
     const actual=heaters.length===0?0:heaters.length===1?settings[heaters[0].sourceRecipe]:undefined;
     const wanted=temperature[item.recipeId], needsLight=lightRecipes.has(item.recipeId);
     const lit=nearby.some(source=>source.buildingId===lamp);
+    if(wanted!==undefined&&actual===undefined)unknown++;
     const error=wanted===undefined?0:actual===undefined?4:Math.abs(actual-wanted);
     ready+=Number(wanted!==undefined&&error===0)+Number(needsLight&&lit);
     total+=Number(wanted!==undefined)+Number(needsLight);
-    rows.set(item.instanceId,{lit,heaters,error,actual});
+    rows.set(item.instanceId,{lit,needsLight,heaters,error,actual});
   }
-  return {rows,ready,total};
+  return {rows,ready,total,unknown};
 }
 
 function preservesClimate(before,after) {
   for(const [id,row] of before.rows) {
     const next=after.rows.get(id);
-    if((row.lit&&!next.lit)||next.error>row.error||(row.heaters.length&&!next.heaters.length)) return false;
+    if((next.needsLight&&!next.lit&&(!row.needsLight||row.lit))||(row.lit&&!next.lit)||next.error>row.error||(row.heaters.length&&!next.heaters.length)) return false;
     if(next.actual===undefined && (
       next.heaters.length!==row.heaters.length ||
       next.heaters.some(heater=>!row.heaters.some(old=>old.instanceId===heater.instanceId))
@@ -53,6 +54,10 @@ function preservesClimate(before,after) {
 function preservesPower(before,after,size) {
   const networks=new Map(after.networks.map(network=>[network.source.instanceId,network]));
   const consumers=new Map([...after.byConsumer].map(([item,row])=>[item.instanceId,{item,row}]));
+  for(const [item,row] of after.byConsumer) {
+    if(!row.network&&!before.uncovered.some(old=>old.item.instanceId===item.instanceId)) return false;
+  }
+  if(after.uncoveredLoad>before.uncoveredLoad) return false;
   for(const old of before.networks) {
     const next=networks.get(old.source.instanceId);
     if(Math.max(0,next.load-next.capacity)>Math.max(0,old.load-old.capacity)) return false;
@@ -62,12 +67,30 @@ function preservesPower(before,after,size) {
   for(const [item,old] of before.byConsumer) {
     if(!old.network) continue;
     const next=consumers.get(item.instanceId);
+    if(!next) continue; // The new recipe runs without electricity.
     if(!next.row.network) return false;
     const network=networks.get(old.network.source.instanceId);
     if(![...network.nodes].some(node=>powerCovers(node,next.item,size))) return false;
     if(old.network.load<=old.network.capacity&&next.row.network.load>next.row.network.capacity) return false;
   }
   return true;
+}
+
+export function siteGuard(plan,ctx) {
+  const power=calculatePower(plan,ctx.size);
+  const climate=climateState(plan.items,ctx.size);
+  return items=>{
+    const next=climateState(items,ctx.size);
+    if(!preservesClimate(climate,next)) return 'ухудшение температуры или освещения';
+    if(!preservesPower(power,calculatePower({...plan,items},ctx.size),ctx.size)) return 'потеря питания или перегрузка генератора';
+    return '';
+  };
+}
+
+export function climateMetric(plan,next,ctx) {
+  const before=climateState(plan.items,ctx.size), after=climateState(next.items,ctx.size);
+  const value=state=>state.ready+' из '+state.total;
+  return {label:'Условия для культур',before:value(before),after:value(after),unknown:after.unknown};
 }
 
 function supplyDistance(items,weights) {

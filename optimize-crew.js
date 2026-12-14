@@ -143,16 +143,28 @@ export function optimizeCrew(plan, ctx) {
   const targeted = items.length ? match(focus, candidates) : [];
   const keep = ids => [...new Set(ids)].filter(id => !pinned.has(id)).slice(0, capacity);
 
+  function roster(ids) {
+    const selected = new Set(ids);
+    return [...new Set(currentIds.filter(id => fixed.has(id) || pinned.has(id) || selected.has(id))), ...ids.filter(id => !incumbent.has(id))];
+  }
   function evaluate(ids) {
     const pets = ids.map(id => pool.get(id));
     const all = measure(match(plan, pets));
     const goal = items.length ? measure(match(focus, pets)) : null;
-    const score = [Number(all.carriers > 0), goal?.roles ?? 0, all.roles, all.workers,
+    const comparison = ctx.compareCrew && !ctx.demo ? ctx.compareCrew(roster(ids)) : [];
+    const score = [...comparison, Number(all.carriers > 0), goal?.roles ?? 0, all.roles, all.workers,
       goal?.skill ?? 0, all.skill, all.carriers, all.carryingSkill, ids.filter(id => incumbent.has(id)).length];
     return {ids, all, goal, score};
   }
 
   const options = [evaluate(keep(current)), evaluate(keep([...list(global), ...current]))];
+  if (ctx.compareCrew && !ctx.demo) {
+    const carriers = candidates.filter(pet=>!pinned.has(pet.id) && workRank(pet,carrying)>0)
+      .sort((a,b)=>workRank(b,carrying)-workRank(a,carrying));
+    const reserve = carriers.slice(0, Math.max(1,ctx.reserveCarriers||0)).map(pet=>pet.id);
+    options.push(evaluate(keep([...reserve,...list(global),...current])));
+    if (reserve.length) options.push(evaluate(keep([...reserve,...current,...list(global)])));
+  }
   if (targeted.length) {
     const first = targeted.filter(row => row.role.first);
     options.push(evaluate(keep([...list(first), ...list(global), ...list(targeted), ...current])));
@@ -164,8 +176,7 @@ export function optimizeCrew(plan, ctx) {
   });
 
   // Preserve the existing order for retained IDs. A tie keeps the old crew.
-  const selected = new Set(best.ids);
-  const workers = [...new Set(currentIds.filter(id => fixed.has(id) || pinned.has(id) || selected.has(id))), ...best.ids.filter(id => !incumbent.has(id))];
+  const workers = roster(best.ids);
   const originalPets = [...new Set(original.workers)].filter(id => pool.has(id)).map(id => pool.get(id));
   const originalFocus = original === plan ? focus : {...original, items: goalItems(original, ctx).items};
   const originalMatch = original === plan ? match : crewMatcher(original, ctx, pool).match;
