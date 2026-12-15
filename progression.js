@@ -57,7 +57,7 @@ export function readState(data, byProduct, raw = storedProgress()) {
   saved = saved && typeof saved === 'object' ? saved : {};
   const stock = {};
   for (const [id, value] of Object.entries(saved.stock || {})) {
-    if (Object.hasOwn(data.items, id) && whole(value) && Number(value) > 0) stock[id] = Number(value);
+    if (Object.hasOwn(data.items, id) && whole(value) && (value === 0 || Number(value) > 0)) stock[id] = Number(value);
   }
   return {
     mode: saved.mode === 'product' ? 'product' : 'rv',

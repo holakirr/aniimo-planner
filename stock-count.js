@@ -94,15 +94,20 @@ export function readCount({data,width:w,height:h}) {
 
 export function stockLabel(bitmap,source,match) {
   const sx=bitmap.width/source.width, sy=bitmap.height/source.height;
-  const size=Math.max(match.width,match.height), width=Math.min(300,Math.round(size*sx*1.22));
+  const size=Math.max(match.width,match.height), width=Math.min(480,Math.round(size*sx*1.9));
   const label=document.createElement('canvas');
   label.width=width;
-  label.height=Math.round(width*.49);
+  label.height=Math.round(width*.60/1.9);
   const ctx=label.getContext('2d',{willReadFrequently:true});
-  ctx.drawImage(bitmap,(match.x+match.width/2-size*.61)*sx,(match.y+match.height-size*.23)*sy,
-    size*1.22*sx,size*.60*sy,0,0,label.width,label.height);
+  ctx.drawImage(bitmap,(match.x+match.width/2-size*.95)*sx,(match.y+match.height-size*.23)*sy,
+    size*1.9*sx,size*.60*sy,0,0,label.width,label.height);
   label.className='recognition-label';
   label.setAttribute('role','img');
   label.setAttribute('aria-label','Количество на снимке');
-  return {label,count:readCount(ctx.getImageData(0,0,label.width,label.height))};
+  // A leading digit may sit entirely outside the icon's column.
+  // Show the wider strip and only accept a consistent reading in both crops.
+  const inset=Math.round(width*.34/1.9);
+  const count=readCount(ctx.getImageData(inset,0,width-2*inset,label.height));
+  const wide=count===null ? null : readCount(ctx.getImageData(0,0,width,label.height));
+  return {label,count:count===wide ? count : null};
 }

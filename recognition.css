@@ -24,6 +24,6 @@
 }
 .recognition form,.recognition-row,.recognition-fields,.recognition-evidence {min-width:0;max-width:100%}
 .recognition-evidence {display:flex;gap:.45rem;overflow:auto;align-self:center}
-.recognition-label {display:block;width:112px;height:55px;object-fit:contain;border-radius:6px}
+.recognition-label {display:block;width:144px;height:46px;object-fit:contain;border-radius:6px}
 .recognition-uncertain {border-color:#b17b27;background:#fff8e9}
 .recognition-fields small {max-width:12rem;font-weight:500;line-height:1.3}
