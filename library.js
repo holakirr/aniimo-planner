@@ -86,7 +86,7 @@ export function showLayoutConfirmation(layout, catalog, apply) {
   const status = element('p');
   status.setAttribute('role', 'status');
   box.append(element('p', 'RV ' + layout.rv + ' · Построек: ' + layout.items.length), map);
-  if(layout.note)box.append(element('p',layout.note));
+  box.append(element('p',layout.note || 'Состав анимо сохранится, закрепления за постройками сбросятся.'));
   if (groups.size) box.append(details);
   box.append(element('p', 'При применении схемы текущая расстановка будет заменена.'),
     actions(accept, button('Отмена', () => box.close())), status);

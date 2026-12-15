@@ -154,11 +154,14 @@ export async function renderBase(root,{facilityId}={}) {
     canvas.querySelectorAll('.bp-power-ghost').forEach(node=>node.remove());
   }
   function message(msg) {note.textContent=msg;}
-  function save(next=plan) {
-    const hadPowerPreview=Boolean(powerPreview);
-    if(next===plan && hadPowerPreview) {
-      clearPowerPreview();
-      drawMap();
+  function save(next) {
+    if(!root.isConnected)return false;
+    const latest=readDraft();
+    if(latest===undefined){message('Не удалось проверить сохранённый черновик.');return false;}
+    if(latest!==storedPlan){
+      refreshVisiblePlan();
+      message('Черновик изменился в другой вкладке. Проверь карту и повтори действие.');
+      return false;
     }
     const saved={...next,example:false,workers:allowedWorkers(next.workers,next.incumbents)};
     saved.pins=validPins(saved,getOwnedAniimo(),jobs);
@@ -422,7 +425,8 @@ export async function renderBase(root,{facilityId}={}) {
       }
       if(!fitsCrew(rv))return false;
       const next={...plan,rv,items,pins:{}};
-      delete next.audit;delete next.incumbents;
+      delete next.audit;
+      next.incumbents=Array.isArray(plan.incumbents)?plan.incumbents.filter(id=>plan.workers.includes(id)):[];
       if(!save(next))return false;
       selected=items[0]?.instanceId;full=true;center={x:0,z:0};
       message('Схема открыта.');draw();return true;
@@ -448,9 +452,7 @@ export async function renderBase(root,{facilityId}={}) {
         message('Состав в снимке превышает лимит RV. Черновик остался без изменений.');
         return;
       }
-      const previous=plan;
-      plan=next;
-      if(!save()){plan=previous;return;}
+      if(!save(next))return;
       selected=plan.audit[0]?.match(/^№(\d+)/)?.[1] || plan.items[0]?.instanceId;
       full=true;draw();message('Черновик сохранён по снимку.');
     },message,(item,items)=>positionIssue(item,items,buildings)),clear);
@@ -556,10 +558,7 @@ export async function renderBase(root,{facilityId}={}) {
         staff.prepend(el('p','','Данные изменились. Проверь обновлённый подбор.'));
         return;
       }
-      const previous=plan.workers;
-      plan.workers=ids;
-      if(!save()) {
-        plan.workers=previous;
+      if(!save({...plan,workers:ids})) {
         staff.prepend(el('p','','Не удалось сохранить состав.'));
         return;
       }
@@ -568,7 +567,7 @@ export async function renderBase(root,{facilityId}={}) {
     });
     for(const id of plan.workers) {
       const pet=getOwnedAniimo().find(p=>p.id===id);if(!pet)continue;
-      const row=el('div','bp-worker');row.append(el('span','',pet.name+' · '+pet.id.slice(-6)+(pet.skills?' · '+pet.skills:'')),button('Убрать',()=>{if(Object.values(plan.pins||{}).includes(id)){staff.prepend(el('p','','Сначала сними закрепление этого анимо.'));return;}plan.workers=plan.workers.filter(v=>v!==id);save();draw();}));staff.append(row);
+      const row=el('div','bp-worker');row.append(el('span','',pet.name+' · '+pet.id.slice(-6)+(pet.skills?' · '+pet.skills:'')),button('Убрать',()=>{if(Object.values(plan.pins||{}).includes(id)){staff.prepend(el('p','','Сначала сними закрепление этого анимо.'));return;}if(save({...plan,workers:plan.workers.filter(v=>v!==id)}))draw();}));staff.append(row);
     }
     const available=candidates.filter(p=>!plan.workers.includes(p.id));
     if(plan.workers.length>=crewLimits[plan.rv-1]) {
@@ -577,7 +576,7 @@ export async function renderBase(root,{facilityId}={}) {
     }
     if(available.length)staff.append(select('Добавить в состав',[['','Выбери анимо'],...available.map(p=>[p.id,p.name+' · '+(p.skills||'Навыки не указаны')])],'',id=>{
       if(!id||plan.workers.length>=crewLimits[plan.rv-1]||plan.workers.includes(id)||!getBaseCandidates().some(p=>p.id===id))return;
-      plan.workers.push(id);save();draw();
+      if(save({...plan,workers:[...plan.workers,id]}))draw();
     }));
     else {
       const hint=el('p','muted',plan.workers.length?'Все доступные анимо добавлены. ':'Добавь анимо в свою коллекцию. ');
