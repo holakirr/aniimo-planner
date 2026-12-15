@@ -11,15 +11,17 @@ export function inventorySlots({data,width,height}) {
     Math.abs(other.width-b.width)<=2 && Math.abs(other.height-b.height)<=2 &&
     Math.abs(other.top-b.top)<=2 && Math.abs(Math.abs(other.left-b.left)/b.width-1.17)<.13));
   // The transfer window shows the backpack on the left and the home on the right.
-  const right=slots.filter(b=>b.left>=width/2);
-  const split=right.some(b=>slots.some(a=>a.left+a.width<width/2 &&
-    Math.abs(a.top-b.top)<=2 && Math.abs(a.width-b.width)<=2)) &&
-    !slots.some(b=>b.left<width/2 && b.right>=width/2);
-  if(!split) return {slots,split};
+  // A normal gutter in a single grid can also sit at the centre of a crop.
+  // Require a wider, uninterrupted gap and matching rows across the panels.
+  const split=slots.some(b=>b.left>=width/2 && b.left-width/2<1.6*b.width &&
+    slots.some(a=>a.right<width/2 && Math.abs(a.top-b.top)<=2 && Math.abs(a.width-b.width)<=2) &&
+    !slots.some(a=>Math.abs(a.width-b.width)<=2 && a.left<width/2+.24*b.width && a.right>width/2-.24*b.width));
+  const start=split?width/2:0;
+  const right=slots.filter(b=>b.left>=start);
   // Pale menu borders can join a strip to the background. Recover only cells
   // with an observed column, row and a light label above a coloured tile.
   const anchors=right.slice(0,60);
-  const rows=strips.filter(b=>b.left>=width/2);
+  const rows=strips.filter(b=>b.left>=start);
   for(const b of anchors) {
     const above=anchors.find(a=>Math.abs(a.left-b.left)<3 &&
       Math.abs((b.top-a.top)/b.width-1.47)<.09);
@@ -28,7 +30,7 @@ export function inventorySlots({data,width,height}) {
     if(top+b.height<height && !rows.some(r=>Math.abs(r.top-top)<4)) rows.push({...b,top});
   }
   for(const col of anchors) for(const row of rows) {
-    if(row.left<width/2 || Math.abs(col.width-row.width)>2 ||
+    if(Math.abs(col.width-row.width)>2 ||
       right.some(b=>Math.abs(b.left-col.left)<4 && Math.abs(b.top-row.top)<4)) continue;
     const top=row.top,left=col.left;
     let light=0,colour=0;
