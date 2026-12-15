@@ -500,8 +500,23 @@ export async function renderRoster(root) {
     }
     host.textContent='Подбираем анимо…';
     const module=evolution?import('./evolution.js'):battle?import('./battle-team.js'):import('./selection.js');
-    module.then(view=>{
+    module.then(async view=>{
       if(!mounted.contains(host))return;
+      if(advice && tab==='Отбор'){
+        const {petAdvice}=await import('./pet-advice.js');
+        const choices=await petAdvice(plan);
+        if(!mounted.contains(host))return;
+        const matches=choices.some(({href})=>{
+          const params=new URLSearchParams(href.split('?')[1]);
+          return params.get('advice')===advice.mode && params.get('id')===advice.id;
+        });
+        if(!matches || JSON.stringify(records())!==JSON.stringify(pets) ||
+            JSON.stringify(getBasePlan())!==JSON.stringify(plan)){
+          host.replaceChildren(h('p','Эта рекомендация устарела. Проверь актуальный отбор.'),
+            btn('Обновить отбор',()=>changeTab('Отбор')));
+          return;
+        }
+      }
       host.replaceChildren();
       if(evolution)return view.renderEvolution(host,pets,byId,plan,selectedPetId);
       if(battle)view.renderBattleTeam(host,pets,byId,plan,reserve);
