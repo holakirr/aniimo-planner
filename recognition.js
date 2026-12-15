@@ -257,7 +257,9 @@ async function recognize(file, catalog, category, valid, update) {
         }
         await pause();
       }
-      if(split || picked.length>=2) return {source,picked,split,unknown,unmatched:slots.length-picked.length};
+      // Keep uncertain tiles available for review. A second whole-image
+      // search would bypass the checks for rare and premium variants.
+      return {source,picked,split,unknown,unmatched:slots.length-picked.length};
     } finally {original.close();}
   }
   if(!category || category==='pets') {

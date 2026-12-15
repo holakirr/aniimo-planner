@@ -24,11 +24,18 @@ export function inventorySlots({data,width,height}) {
       left.some(a=>a.left<1.6*b.width && repeats(a,left) &&
         Math.abs(a.top-b.top)<b.width*.7);
   }
-  const split=slots.some(b=>b.left>=width/2 && b.left-width/2<1.6*b.width &&
-    (slots.some(a=>a.right<width/2 && Math.abs(a.top-b.top)<=2 && Math.abs(a.width-b.width)<=2) || scrolled(b)) &&
-    !slots.some(a=>Math.abs(a.width-b.width)<=2 && a.left<width/2+.24*b.width && a.right>width/2-.24*b.width));
+  // A nearly empty panel has no neighbouring label. Allow an isolated
+  // strip only when the opposite panel independently establishes a grid.
+  const paired=new Set(slots);
+  const boundary=strips.find(b=>b.left>=width/2 && b.left-width/2<1.6*b.width &&
+    (strips.some(a=>a.right<width/2 && (paired.has(a)||paired.has(b)) &&
+      Math.abs(a.top-b.top)<=2 && Math.abs(a.width-b.width)<=2 &&
+      Math.abs(a.height-b.height)<=2) || (paired.has(b) && scrolled(b))) &&
+    !strips.some(a=>Math.abs(a.width-b.width)<=2 && a.left<width/2+.24*b.width && a.right>width/2-.24*b.width));
+  const split=Boolean(boundary);
   const start=split?width/2:0;
   const right=slots.filter(b=>b.left>=start);
+  if(split && !paired.has(boundary)) right.push(boundary);
   // Pale menu borders can join a strip to the background. Recover only cells
   // with an observed column, row and a light label above a coloured tile.
   // A highlighted label may merge with the border and start a few pixels
