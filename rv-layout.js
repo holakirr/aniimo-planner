@@ -121,8 +121,12 @@ export function templatePicker(currentRv,catalog,apply) {
   const body=box.querySelector('.rv-layout-details'), accept=box.querySelector('.primary');
   for(let i=1;i<=catalog.buildings.find(b=>b.id===field).limits.length;i++) selector.add(new Option('RV '+i,i,i===currentRv,i===currentRv));
   const lookup=new Map(catalog.buildings.map(b=>[b.id,b]));
+  const error=document.createElement('p');
+  error.setAttribute('role','alert');
+  box.append(error);
   let selection,progression;
   function show() {
+    error.textContent='';
     const rv=Number(selector.value);
     const {placed,mean}=makeTemplate(rv,catalog);
     selection=placed;
@@ -145,10 +149,14 @@ export function templatePicker(currentRv,catalog,apply) {
   }
   selector.onchange=show;
   accept.onclick=()=>{
-    apply(Number(selector.value),selection.map(({w,h,...item})=>({...item,instanceId:crypto.randomUUID()})));
+    const issue=apply(Number(selector.value),selection.map(({w,h,...item})=>({...item,instanceId:crypto.randomUUID()})));
+    if(issue){error.textContent=issue;error.scrollIntoView({block:'nearest'});return;}
     box.close();
   };
-  box.onclose=()=>box.remove();box.showModal();
+  const close=()=>box.close();
+  window.addEventListener('hashchange',close,{once:true});
+  box.onclose=()=>{window.removeEventListener('hashchange',close);box.remove();};
+  box.showModal();
   selector.disabled=true;
   fetch(new URL('./progression.json',import.meta.url)).then(r=>{if(!r.ok) throw Error();return r.json();}).then(data=>{
     if(!box.open) return;

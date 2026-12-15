@@ -1,6 +1,8 @@
 import {readJournal} from './journal.js';
 import {validPins} from './pins.js';
-import {importLimit} from './layout-file.js';
+import {showLayoutConfirmation} from './library.js';
+import {decodeLayoutCode, maxCodeLength} from './library-code.js';
+import {importLimit,parseLayout} from './layout-file.js';
 import {canStayAtBase} from './roster-recommendations.js';
 import {readCollection,mergeCollection} from './collection-import.js';
 import {getBasePlan,positionIssue} from './base.js';
@@ -213,7 +215,7 @@ export async function renderSync(root) {
     return r.json();
   }));
   const ctx={jobs,recipes:catalog.recipes,materials:progress.items,buildings:new Map(catalog.buildings.map(b=>[b.id,b])),forms:new Map(forms.map(p=>[p.id,p]))};
-  const page=el('div','','an-page'),upload=panel('Сохранённый снимок'),screen=el('section'),preview=panel('Сверка');
+  const page=el('div','','an-page'),upload=panel('Файл JSON'),screen=el('section','','an-panel'),preview=panel('Сверка');
   preview.hidden=true;
   const file=el('input');
   file.type='file';file.accept='.json,application/json';file.hidden=true;
@@ -228,9 +230,10 @@ export async function renderSync(root) {
     if (e.target.closest('button[type="button"]')) invalidate();
   });
   function show(...nodes) {
+    if (!preview.isConnected) return;
     preview.hidden=false;
     preview.replaceChildren(...nodes);
-    preview.scrollIntoView({block:'nearest'});
+    preview.scrollIntoView({block:'start'});
   }
   function report(e) {
     show(el('p',e instanceof Error && e.constructor===Error ? e.message : 'Не удалось прочитать файл. Проверь формат и доступ к хранилищу.'));
@@ -274,9 +277,30 @@ export async function renderSync(root) {
     refresh();
   }
   function present(data,isScreen,raw=read(),replace=false) {
-    if(!isScreen && data?.f==='aniimo-homeland-layout'){
-      const link=el('a','План базы → Открыть схему');link.href='#base';
-      return show(el('p','Это проект из 3D-редактора GameVault. Выбери его в редакторе для проверки карты.'),link);
+    if(!isScreen && (data?.f==='aniimo-homeland-layout' || data?.format==='aniimo-companion-layout')){
+      const layout=parseLayout(data,catalog,(item,items)=>positionIssue(item,items,ctx.buildings));
+      const current=getBasePlan();
+      const saved=JSON.parse(raw[2]||'null');
+      check(!raw[2] || (saved?.version===1 && Array.isArray(saved.items) &&
+        Array.isArray(saved.workers) && saved.rv===current.rv && !current.example),
+        'Не удалось прочитать текущий черновик. Проверь его в плане базы.');
+      const workers=current.workers;
+      check(workers.length<=limits[layout.rv-1],'Для RV '+layout.rv+' сначала освободи мест в составе базы — '+(workers.length-limits[layout.rv-1])+'.');
+      layout.note=[layout.note||'Закрепления работников сбросятся.',
+        'В составе останется анимо — '+workers.length+'. Коллекция и запасы сохранятся.'].join(' ');
+      const token=revision;
+      return showLayoutConfirmation(layout,catalog,(rv,items)=>{
+        if(token!==revision || !root.isConnected)return false;
+        try {
+          const next=raw.slice();
+          next[2]=JSON.stringify({version:1,rv,items,workers,pins:{},incumbents:
+            (current.incumbents||[]).filter(id=>workers.includes(id))});
+          persist(raw,next);
+          window.dispatchEvent(new CustomEvent('aniimo-base-change'));
+          location.hash='base';
+        } catch(e) {report(e);}
+        return true;
+      });
     }
     if(!isScreen && data?.format==='aniimo-journal')return journal(data,raw);
     const {summary,notes,next,optional}=prepare(data,isScreen,ctx,raw,replace);
@@ -335,16 +359,30 @@ export async function renderSync(root) {
     try {
       check(f.size<=32*1024*1024,'Размер снимка превышает 32 МБ.');
       const data=JSON.parse(await f.text());
+      if(data?.format==='aniimo-companion-layout'||data?.f==='aniimo-homeland-layout')
+        check(f.size<=1024*1024,'Размер схемы превышает 1 МБ.');
       if(token===revision) present(data,false);
     } catch(e) {if(token===revision)report(e);}
   };
-  upload.append(el('p','Можно обновить карту, коллекцию и остатки из JSON прежнего сервиса Aniimo. Прямого подключения к аккаунту нет.'),file,action('Выбрать снимок',()=>file.click()));
-  const guide=el('a','GameVault → My Journal → Export backup');
+  upload.append(el('p','Выбери схему из «Плана базы», сохранённый снимок Aniimo, журнал или проект из 3D-редактора GameVault.'),
+    file,action('Выбрать файл JSON',()=>file.click(),true));
+  const help=el('details'),guide=el('a','Открыть журнал GameVault');
   guide.href='https://aniimo.gamevault.in/en/progress/';guide.target='_blank';guide.rel='noopener noreferrer';
-  upload.append(el('p','Для отметок о поимке выбери резервную копию журнала. По отметке нельзя определить, остался ли анимо в коллекции.'),guide);
-  const layout=el('a','План базы → Открыть схему');layout.href='#base';
-  upload.append(el('p','Для проекта из 3D-редактора GameVault выбери Layouts → Export JSON и открой файл в плане базы.'),layout);
-  page.append(screen,upload,preview);
+  help.append(el('summary','Где взять файл?'),el('p','В «Плане базы» нажми «Скачать схему». В GameVault выбери My Journal → Export backup или Layouts → Export JSON.'),guide);
+  upload.append(help);
+  const codes=panel('Код схемы'),code=el('textarea');
+  code.rows=2;code.maxLength=maxCodeLength;code.placeholder='ANIIMO1.…';
+  code.setAttribute('aria-label','Код схемы ANIIMO1');
+  code.oninput=invalidate;
+  codes.append(el('p','Вставь код из библиотеки схем. Игровые коды открываются только в Aniimo.'),code,
+    action('Проверить схему',()=>{
+      invalidate();
+      try {present(decodeLayoutCode(code.value),false);}
+      catch(e){report(e);}
+    }));
+  const imports=el('div','','sync-imports');
+  imports.append(upload,codes);
+  page.append(imports,preview,screen);
   root.replaceChildren(page);
   renderRecognition(screen,{onResult:result=>{
     revision++;

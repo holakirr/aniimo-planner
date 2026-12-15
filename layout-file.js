@@ -46,15 +46,19 @@ function readLayout(data, catalog, positionIssue) {
   return items;
 }
 
+export function parseLayout(data, catalog, positionIssue) {
+  const layout = data?.f==='aniimo-homeland-layout'
+    ? gameVaultLayout(data,new Map(catalog.buildings.map(b=>[b.id,b]))) : data;
+  return {rv:layout?.rv, items:readLayout(layout,catalog,positionIssue),
+    note:layout===data ? '' : layout.note};
+}
+
 export function layoutFileControls(plan, catalog, replace, status, positionIssue) {
   const box = document.createElement('span');
   box.className = 'layout-files';
   const validate = data => ({rv: data?.rv, items: readLayout(data, catalog, positionIssue)});
   const preview = (data, onApplied) => {
-    const external=data?.f==='aniimo-homeland-layout'
-      ? gameVaultLayout(data,new Map(catalog.buildings.map(b=>[b.id,b]))) : null;
-    const layout = validate(external || data);
-    if(external)layout.note=external.note;
+    const layout = parseLayout(data, catalog, positionIssue);
     if (!box.isConnected) throw new Error('Черновик изменился. Открой схему заново.');
     showLayoutConfirmation(layout, catalog, (rv, items) => {
       if (!box.isConnected) return false;

@@ -194,7 +194,7 @@ function build(host, pets, catalog, plan, data, selectedPetId) {
   function filter() {
     const term = query.value.trim().toLowerCase().replace(/^№/, '');
     found = (source.value === 'owned' ? owned : forms).filter(p =>
-      [p.name, p.id, name(p.formId), catalog.get(p.formId)?.en].join(' ').toLowerCase().includes(term));
+      [p.name, p.id, p.formId, name(p.formId), catalog.get(p.formId)?.en].join(' ').toLowerCase().includes(term));
     found.sort((a,b) => Number(Boolean(evolutionPaths(data,b.formId).length)) - Number(Boolean(evolutionPaths(data,a.formId).length))
       || a.name.localeCompare(b.name, 'ru') || (b.level || 0) - (a.level || 0));
     choice.replaceChildren(...found.map(p => new Option((p.name !== catalog.get(p.formId)?.name ? p.name + ' · ' : '') +

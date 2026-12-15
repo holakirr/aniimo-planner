@@ -134,6 +134,7 @@ export async function renderAnalytics(root) {
   const page = group('an-page');
   root.replaceChildren(page);
   let target;
+  let displayedStock;
   function refresh(notice='') {
     const plan = getBasePlan();
     const owned = getOwnedAniimo();
@@ -212,8 +213,11 @@ export async function renderAnalytics(root) {
     },true));
     const store = el('details');
     store.append(el('summary','Запасы склада ('+Object.keys(stock).length+')'));
-    product.onchange = ()=>{quantity.value=stock[product.value]||0;};
-    product.onchange();
+    product.onchange = ()=>{
+      displayedStock = stock[product.value] || 0;
+      quantity.value = displayedStock;
+    };
+    if (displayedStock !== (stock[product.value] || 0)) product.onchange();
     const edit = group('an-controls',field('Ресурс',product),field('Количество',quantity),button('Записать остаток',()=>{
       if (!speed.reportValidity() || !delivery.reportValidity() || !quantity.reportValidity() || !current()) return;
       try {

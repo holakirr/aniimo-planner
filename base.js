@@ -67,7 +67,7 @@ function refreshCollection() {
 }
 window.addEventListener('aniimo:collection-change',refreshCollection);
 window.addEventListener('storage',e=>{
-  if(e.key==='aniimo.companion.collection.v1')refreshCollection();
+  if(e.key===null||e.key==='aniimo.companion.collection.v1')refreshCollection();
   else if(e.key===key)refreshVisiblePlan?.();
 });
 
@@ -190,7 +190,9 @@ export async function renderBase(root,{facilityId}={}) {
     }
     const issue=positionIssue(next,plan.items,buildings);
     if(issue) {message(issue);return false;}
-    Object.assign(item,values);message('');save();draw();return true;
+    message('');
+    if(!save({...plan,items:plan.items.map(i=>i===item?next:i)}))return false;
+    draw();return true;
   }
   function manualPosition(item) {
     const form=el('form','bp-position');
@@ -200,7 +202,7 @@ export async function renderBase(root,{facilityId}={}) {
     });
     const commit=el('button','','Переместить');commit.type='submit';form.append(commit);
     form.onsubmit=e=>{e.preventDefault();const [x,z]=inputs.map(i=>i.valueAsNumber);
-      if(Number.isFinite(x)&&Number.isFinite(z)&&update(item,{x,z})) focusOn(item);};
+      if(Number.isFinite(x)&&Number.isFinite(z)&&update(item,{x,z})) focusOn({x,z});};
     return form;
   }
   function focusOn(item) {
@@ -225,7 +227,9 @@ export async function renderBase(root,{facilityId}={}) {
       }
       if(!found){message('Свободное место на карте не найдено.');return;}
     }
-    selected=item.instanceId;plan.items.push(item);message('');save();focusOn(item);draw();
+    message('');
+    if(!save({...plan,items:[...plan.items,item]}))return;
+    selected=item.instanceId;focusOn(item);draw();
   }
   function view() {
     return full?{x:-40,z:-30,w:80,h:60}:{x:center.x-16,z:center.z-12,w:32,h:24};
@@ -314,8 +318,10 @@ export async function renderBase(root,{facilityId}={}) {
     showStoragePreview(logistics,preview,()=>{
       if(!preview?.moves?.length)return;
       const moved=preview.moves.length;
-      for(const move of preview.moves)Object.assign(plan.items.find(i=>i.instanceId===move.instanceId),move.to);
-      message('Складов перенесено в черновике: '+moved+'.');save();draw();
+      const targets=new Map(preview.moves.map(move=>[move.instanceId,move.to]));
+      const items=plan.items.map(item=>targets.has(item.instanceId)?{...item,...targets.get(item.instanceId)}:item);
+      if(!save({...plan,items}))return;
+      message('Складов перенесено в черновике: '+moved+'.');draw();
     },()=>{preview=null;logistics.replaceChildren();drawMap();});
     drawHeader();drawMap();
   }
@@ -400,18 +406,31 @@ export async function renderBase(root,{facilityId}={}) {
         count(buildings.get(i.buildingId))>importLimit(buildings.get(i.buildingId),newRv));
       if(invalid){message('Для RV '+newRv+' сначала убери или понизь «'+buildings.get(invalid.buildingId).name+'».');drawHeader();return;}
       if(!fitsCrew(newRv)){drawHeader();return;}
-      plan.rv=newRv;message('');save();draw();
+      message('');if(!save({...plan,rv:newRv})){drawHeader();return;}draw();
     });
     summary.textContent=(plan.example?'Пример RV 6':'Мой план')+' · Построек: '+plan.items.length;
     const clear=button('Пустой план',()=>{
       if((plan.items.length || plan.workers.length) && !confirm('Очистить карту и состав этого черновика?'))return;
-      delete plan.audit;delete plan.incumbents;plan.items=[];plan.workers=[];selected=null;center={x:0,z:0};message('');save();draw();
+      message('');
+      if(!save({version:1,rv:plan.rv,items:[],workers:[],pins:{}}))return;
+      selected=null;center={x:0,z:0};draw();
     },'bp-clear');
-    const templates=button('Расстановки по RV',()=>templatePicker(plan.rv,catalog,(rv,items)=>{
+    function replaceLayout(rv,items,initial=storedPlan){
+      if(!root.isConnected||initial!==storedPlan||initial!==readDraft()){
+        message('Черновик изменился. Проверь карту и открой расстановку заново.');
+        return false;
+      }
       if(!fitsCrew(rv))return false;
-      delete plan.audit;delete plan.incumbents;plan.rv=rv;plan.items=items;selected=items[0]?.instanceId;full=true;center={x:0,z:0};
-      save();draw();
-    }));
+      const next={...plan,rv,items,pins:{}};
+      delete next.audit;delete next.incumbents;
+      if(!save(next))return false;
+      selected=items[0]?.instanceId;full=true;center={x:0,z:0};
+      message('Схема открыта.');draw();return true;
+    }
+    const templates=button('Расстановки по RV',()=>{
+      const initial=storedPlan;
+      templatePicker(plan.rv,catalog,(rv,items)=>replaceLayout(rv,items,initial)?'':note.textContent);
+    });
     const optimizeButton=button('Оптимизировать базу',()=>{
       const initial=storedPlan;
       if(initial!==readDraft()){refreshVisiblePlan();message('План обновился. Открой оптимизацию заново.');return;}
@@ -435,15 +454,7 @@ export async function renderBase(root,{facilityId}={}) {
       selected=plan.audit[0]?.match(/^№(\d+)/)?.[1] || plan.items[0]?.instanceId;
       full=true;draw();message('Черновик сохранён по снимку.');
     },message,(item,items)=>positionIssue(item,items,buildings)),clear);
-    bar.append(layoutFileControls(plan,catalog,(rv,items)=>{
-      if(!fitsCrew(rv))return false;
-      if(storedPlan!==readDraft())return false;
-      const next={...plan,rv,items,pins:{}};
-      delete next.audit;delete next.incumbents;
-      if(!save(next))return false;
-      selected=items[0]?.instanceId;full=true;
-      message('Схема открыта.');draw();return true;
-    },message,(item,items)=>positionIssue(item,items,buildings)));
+    bar.append(layoutFileControls(plan,catalog,replaceLayout,message,(item,items)=>positionIssue(item,items,buildings)));
     controls.replaceChildren(el('strong','','Карта базы'));
     const tools=el('div','bp-map-controls');
     tools.append(button(full?'Приблизить':'Вся карта',()=>{
@@ -477,7 +488,8 @@ export async function renderBase(root,{facilityId}={}) {
     if(l.recipes.length) {
       panel.append(select('Рецепт',[['','Без рецепта'],...l.recipes.map(id=>[id,recipes[id]?.name||id])],item.recipeId,id=>{
         if(plan.pins?.[item.instanceId]) {message('Сначала сними закрепление в разделе «Анимо на базе».');drawPanel();return;}
-        item.recipeId=id;save();draw();
+        const items=plan.items.map(i=>i===item?{...i,recipeId:id}:i);
+        message('');if(!save({...plan,items})){drawPanel();return;}draw();
       }));
       const recipe=recipes[item.recipeId];
       if(recipe){
@@ -493,7 +505,7 @@ export async function renderBase(root,{facilityId}={}) {
     }
     panel.append(manualPosition(item));
     const actions=el('div','bp-tools');actions.append(button('Поворот '+item.rotation+'°',()=>update(item,{rotation:(item.rotation+90)%360})),
-      button('Убрать',()=>{if(plan.pins?.[selected]){message('Сначала сними закрепление в разделе «Анимо на базе».');return;}plan.items=plan.items.filter(i=>i.instanceId!==selected);selected=plan.items[0]?.instanceId;message('');save();draw();},'bp-remove'));
+      button('Убрать',()=>{if(plan.pins?.[selected]){message('Сначала сними закрепление в разделе «Анимо на базе».');return;}message('');if(!save({...plan,items:plan.items.filter(i=>i.instanceId!==selected)}))return;selected=plan.items[0]?.instanceId;draw();},'bp-remove'));
     panel.append(actions);
   }
   function palette(){

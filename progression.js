@@ -47,9 +47,13 @@ export function orderRecipe(items, byProduct, product, recipeId) {
   return items[product]?.recipe || choices[0];
 }
 
-export function readState(data, byProduct) {
+function storedProgress() {
+  try { return localStorage.getItem(STORAGE_KEY); } catch { return null; }
+}
+
+export function readState(data, byProduct, raw = storedProgress()) {
   let saved;
-  try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch {}
+  try { saved = JSON.parse(raw); } catch {}
   saved = saved && typeof saved === 'object' ? saved : {};
   const stock = {};
   for (const [id, value] of Object.entries(saved.stock || {})) {
@@ -155,7 +159,8 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
   const sources = indexProduction(catalog);
   const plan = base.getBasePlan();
   const byProduct = catalogRecipes(data.items, catalog);
-  const state = readState(data, byProduct);
+  let snapshot = storedProgress();
+  const state = readState(data, byProduct, snapshot);
   const planned = planFormulas(data.items, byProduct, sources, plan);
   const products = Object.entries(data.items).filter(([id,item]) => byProduct.has(id) || item.recipe)
     .sort((a,b) => a[1].name.localeCompare(b[1].name, 'ru'));
@@ -185,9 +190,48 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
   }
   const fmt = n => number.format(n);
   const itemName = id => escapeText(data.items[id].name);
-  function save() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
-    catch { root.querySelector('.pg-save-error').hidden = false; }
+  function save({stockId, condition} = {}) {
+    try {
+      // Analytics, imports and other tabs share this record. Reapply only
+      // the edited balance or checkbox to the latest warehouse and tasks.
+      const current = localStorage.getItem(STORAGE_KEY);
+      if (current !== snapshot) {
+        const latest = readState(data, byProduct, current);
+        const conflict = stockId && (latest.stock[stockId] || 0) !==
+          (readState(data, byProduct, snapshot).stock[stockId] || 0);
+        if (stockId && !conflict) latest.stock[stockId] = state.stock[stockId];
+        if (condition) {
+          latest.completed = latest.completed.filter(key => key !== condition);
+          if (state.completed.includes(condition)) latest.completed.push(condition);
+        }
+        state.stock = latest.stock;
+        state.completed = latest.completed;
+        snapshot = current;
+        for (const input of root.querySelectorAll('[data-stock]')) {
+          if (input.dataset.stock !== stockId || conflict) input.value = state.stock[input.dataset.stock] || 0;
+        }
+        for (const input of root.querySelectorAll('[data-condition]')) {
+          input.checked = state.completed.includes(input.dataset.condition);
+        }
+        refreshNumbers();
+        if (conflict) {
+          root.querySelector('[data-stock="' + stockId + '"]').blur();
+          const notice = root.querySelector('.pg-save-error');
+          notice.textContent = 'Остаток уже изменился в другой вкладке. Проверь новое значение и при необходимости введи количество ещё раз.';
+          notice.hidden = false;
+          notice.scrollIntoView({block:'nearest'});
+          return;
+        }
+      }
+      const next = JSON.stringify(state);
+      localStorage.setItem(STORAGE_KEY, next);
+      snapshot = next;
+      root.querySelector('.pg-save-error').hidden = true;
+    } catch {
+      const notice = root.querySelector('.pg-save-error');
+      notice.textContent = 'Браузер не смог сохранить изменения. Они доступны до закрытия страницы.';
+      notice.hidden = false;
+    }
   }
   function startRV() {
     return fromBase && plan.rv < Number(state.target) ? plan.rv : Number(state.target) - 1;
@@ -279,7 +323,7 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
       ['rv','product'].map((m,i) => '<button type="button" data-mode="' + m + '" aria-pressed="' + (state.mode === m) + '" class="' + (state.mode === m ? 'active' : '') + '">' + ['Повышение RV','Заказ на производство'][i] + '</button>').join('') +
       '</div>' + (rv ? '<label>Цель<select data-target>' + options.join('') + '</select></label>' + pathPicker :
       '<label>Продукт<select data-product>' + choices.join('') + '</select></label>' + variantPicker + '<label>Нужно, шт.<input data-quantity type="number" min="1" max="' + MAX_QUANTITY + '" step="1" value="' + state.quantity + '"></label>') + '</div>' +
-      '<p class="pg-save-error" role="status" hidden>Браузер не смог сохранить изменения. Они доступны до закрытия страницы.</p>' +
+      '<p class="pg-save-error" role="status" hidden></p>' +
       (rv ? '<section class="pg-steps panel"></section>' : '') +
       '<div class="pg-layout"><section class="pg-table-panel panel"><h2>Материалы и запасы</h2><p class="muted">Укажи запасы склада. Расход сырья пересчитается по всем ступеням производства. '+(rv ? 'В таблице все материалы объединены в один заказ. План выше учитывает доступность построек и округляет циклы для каждого уровня.' : '')+'</p>' +
       '<label class="pg-workrate">Скорость для рабочих циклов, ед./с на постройку <input data-workrate type="number" min="0.001" max="1000000" step="any" inputmode="decimal" value="' + workloadRate + '" placeholder="Не задана"></label>' +
@@ -314,7 +358,7 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
     if (!target.validity.valid || !whole(target.value)) return;
     state.stock[target.dataset.stock] = Number(target.value);
     refreshNumbers();
-    save();
+    save({stockId:target.dataset.stock});
   });
   root.addEventListener('change', ({target}) => {
     if (target.matches('[data-stock]')) {
@@ -337,7 +381,7 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
       state.completed = state.completed.filter(id => id !== key);
       if (target.checked) state.completed.push(key);
       refreshNumbers();
-      save();
+      save({condition:key});
       return;
     }
     if (target.matches('[data-target]')) state.target = target.value;

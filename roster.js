@@ -194,6 +194,25 @@ export async function renderRoster(root) {
     return button;
   }
 
+  function assignment(id) {
+    const plan = getBasePlan();
+    if (!plan.workers.includes(id)) return null;
+    return Object.keys(plan.pins || {}).filter(key => plan.pins[key] === id).sort();
+  }
+
+  function assignmentWarning(pins) {
+    if (!pins) return '';
+    return pins.length
+      ? ' Анимо покинет состав базы и потеряет закрепление за постройкой в этом плане.'
+      : ' Анимо покинет состав базы в этом плане.';
+  }
+
+  function assignmentUnchanged(id, pins) {
+    if (JSON.stringify(assignment(id)) === JSON.stringify(pins)) return true;
+    status.textContent = 'Назначение на базе изменилось. Проверь состав базы и повтори действие.';
+    return false;
+  }
+
   function edit(form, existing) {
     const dialog = h('dialog', undefined, 'roster-dialog');
     const formEl = h('form');
@@ -234,6 +253,7 @@ export async function renderRoster(root) {
     const skills = Object.entries(form.jobs).map(([skill,rank]) => skill+' '+rank).join(', ');
     formEl.append(title, h('p', form.name+' · '+form.form), field('Имя в коллекции', name),
       field('Уровень', level), details, mark, h('p', 'Анимо с меткой «Для боя» исключаются из подбора на базу.', 'muted'), actions);
+    if (existing) title.after(h('p', '№' + existing.id, 'muted'));
     function formValues() {
       return {
         name: name.value.trim(), level: level.value === '' ? null : Number(level.value),
@@ -246,8 +266,11 @@ export async function renderRoster(root) {
       event.preventDefault();
       if (submit.disabled) return;
       if (!name.value.trim()) {name.setCustomValidity('Введи имя.');name.reportValidity();return;}
-      submit.disabled = true;
       const edited = formValues();
+      const reserving = existing && edited.reserved && !initial.reserved;
+      const pins = reserving && assignment(existing.id);
+      if (pins && !window.confirm('Отметить «' + existing.name + '» (№' + existing.id + ') для боя?' + assignmentWarning(pins))) return;
+      submit.disabled = true;
       const saved = await changeCollection(current => {
         if (!existing) {
           return [...current, {id:crypto.randomUUID(), formId:form.id, skills, work:form.jobs, ...edited}];
@@ -258,6 +281,7 @@ export async function renderRoster(root) {
           return null;
         }
         const latest = current[index];
+        if (reserving && !assignmentUnchanged(existing.id, pins)) return null;
         const merged = {...latest};
         const fields = ['name', 'level', 'reserved', 'talents', 'personality'];
         for (const key of fields) {
@@ -302,6 +326,7 @@ export async function renderRoster(root) {
     const content = h('div', undefined, 'pet-copy');
     content.append(h('h3', owned?.name || form.name), h('p', [owned ? form.name : form.en, form.form].join(' · '), 'muted'));
     if (owned) content.append(h('p', [owned.level ? 'Ур. '+owned.level : '', isBattleReserve(owned) ? 'Для боя' : owned.unavailable ? 'Недоступен для базы' : 'Для базы'].filter(Boolean).join(' · ')));
+    if (owned) content.append(h('p', '№' + owned.id, 'muted'));
     if (owned?.missingFromSnapshot) content.append(h('p','Нет в последнем снимке','muted'));
     const work = owned ? owned.work ?? {} : form.jobs;
     const facts = h('div', undefined, 'pet-facts');
@@ -314,13 +339,15 @@ export async function renderRoster(root) {
     const actions = h('div', undefined, 'pet-actions');
     actions.append(btn(owned ? 'Изменить' : 'В коллекцию', () => edit(form, owned)), comparisonButton(owned ? 'p:'+owned.id : 'f:'+form.id));
     if (owned) actions.append(btn('Удалить', async () => {
-      if (!window.confirm('Удалить '+owned.name+' из локальной коллекции?')) return;
+      const pins = assignment(owned.id);
+      if (!window.confirm('Удалить '+owned.name+' (№'+owned.id+') из локальной коллекции?' + assignmentWarning(pins))) return;
       await changeCollection(current => {
         const latest = current.find(item => item.id === owned.id);
         if (latest && JSON.stringify(latest) !== JSON.stringify(owned)) {
           status.textContent = 'Карточка изменилась в другой вкладке. Проверь её перед удалением.';
           return null;
         }
+        if (!assignmentUnchanged(owned.id, pins)) return null;
         return current.filter(item => item.id !== owned.id);
       });
       draw();
@@ -350,6 +377,7 @@ export async function renderRoster(root) {
       const tr = body.insertRow(); tr.append(h('th',label));
       for (const entry of entries) tr.append(h('td',String(producer(entry) ?? '—')));
     }
+    if (entries.some(x => x.owned)) line('Номер в коллекции', x => x.owned ? '№' + x.owned.id : null);
     line('Стихии',x=>x.form.elements.join(', ')||'—');
     line('Уровень в коллекции',x=>x.owned?.level);
     line('На базу', x => !x.owned ? 'Форма из каталога' : isBattleReserve(x.owned)
@@ -399,7 +427,7 @@ export async function renderRoster(root) {
     const source = tab !== 'Коллекция' ? forms.filter(f=>tab!=='Журнал'||journal.has(f.id)).map(form=>({form})) : records().map(owned=>({owned,form:byId.get(owned.formId)})).filter(x=>x.form);
     const needle = query.trim().toLocaleLowerCase('ru');
     const filtered = source.filter(({form,owned})=>
-      (!needle || [owned?.name,form.name,form.en,form.form,form.id].some(value=>String(value??'').toLocaleLowerCase('ru').includes(needle))) &&
+      (!needle || [owned?.name,owned?.id,owned && '№'+owned.id,form.name,form.en,form.form,form.id].some(value=>String(value??'').toLocaleLowerCase('ru').includes(needle))) &&
       (!element || form.elements.includes(element)) && (!job || workRank(owned ?? {work: form.jobs}, job)) &&
       (!reserveFilter || (reserveFilter==='reserve' ? isBattleReserve(owned) : canWorkAtBase(owned))));
     if (job) filtered.sort((a,b) => workRank(b.owned ?? {work: b.form.jobs}, job)
@@ -489,7 +517,7 @@ export async function renderRoster(root) {
     if (tab==='Отбор'||tab==='Эволюция'||tab==='Боевой отряд') return recommendations(pets);
     if (tab!=='Сравнение') {
       const search = h('input');
-      search.type='search'; search.value=query; search.placeholder='Имя или форма';
+      search.type='search'; search.value=query; search.placeholder=tab==='Коллекция'?'Имя, форма или номер':'Имя или форма';
       search.oninput=()=>{query=search.value;visible=30;list();};
       const applies = (set, value) => {set(value);visible=30;list();};
       filters.append(field('Поиск',search),field('Стихия',dropdown([['','Все стихии'],...elements.map(v=>[v,v])],element,

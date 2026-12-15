@@ -12,3 +12,13 @@
 .recognition form > button {justify-self:start}
 .recognition-preview canvas {display:block;max-width:100%;height:auto;margin-top:.5rem;border-radius:8px}
 .recognition-preview summary {cursor:pointer}
+.sync-imports {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--an-gap)}
+.sync-imports .an-panel {min-width:0}
+.sync-imports textarea {display:block;width:100%;margin-bottom:.65rem;resize:vertical;font:inherit}
+.sync-imports .an-panel > details {margin-top:1rem}
+.sync-imports button,.recognition button {min-height:44px}
+.sync-imports details p {margin-top:.65rem}
+@media (max-width:680px) {
+  .sync-imports {grid-template-columns:minmax(0,1fr)}
+  .sync-imports button,.recognition form > button {width:100%}
+}
