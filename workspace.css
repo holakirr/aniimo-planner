@@ -142,3 +142,11 @@ button.bp-marker:not([aria-pressed=true],.bp-invalid,.flow-source,.flow-consumer
 .pair-dialog .roster-table th{min-width:0}
 .pair-dialog .roster-table th img{max-width:100%;height:auto;aspect-ratio:1}
 .pair-dialog .roster-comparison-note{font-size:.84rem;clear:both}
+@media(max-width:480px){
+  .pair-dialog .roster-table,.pair-dialog .roster-table :is(thead,tbody){display:block}
+  .pair-dialog .roster-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+  .pair-dialog .roster-table thead th:first-child{position:absolute;width:1px;height:1px;padding:0;clip-path:inset(50%);overflow:hidden}
+  .pair-dialog .roster-table tbody th{grid-column:1/-1;color:var(--muted);font-size:.77rem;padding-bottom:0;border-bottom:0}
+  .pair-dialog .roster-table td{padding-top:.12rem}
+  .pair-dialog .roster-comparison-note{font-size:.79rem}
+}

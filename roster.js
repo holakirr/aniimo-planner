@@ -429,7 +429,7 @@ export async function renderRoster(root) {
     const stats = new Set(entries.flatMap(x=>Object.keys(x.form.stats)));
     for (const stat of stats) line(stat+' (баз.)',x=>x.form.stats[stat]);
     wrap.append(table);
-    target.append(h('p', 'Для каждой работы отмечен самый высокий навык среди доступных анимо. Если своих кандидатов нет, сравниваются формы из каталога. В строке постройки при равном навыке выигрывает подходящий талант.', 'muted roster-comparison-note'), wrap);
+    target.append(h('p', target===results ? 'Для каждой работы отмечен самый высокий навык среди доступных анимо. Если своих кандидатов нет, сравниваются формы из каталога. В строке постройки при равном навыке выигрывает подходящий талант.' : 'Сверь номера, таланты и параметры перед выбором.', 'muted roster-comparison-note'), wrap);
   }
 
   function list() {
