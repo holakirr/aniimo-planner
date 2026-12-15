@@ -275,6 +275,7 @@ export function renderRecognition(root, {onResult}) {
   const toolbar = el('div', '', 'recognition-toolbar');
   const file = el('input');
   file.type = 'file';
+  file.multiple = true;
   file.accept = 'image/png,image/jpeg,image/webp';
   const category = el('select');
   category.add(new Option('Все категории', ''));
@@ -288,15 +289,16 @@ export function renderRecognition(root, {onResult}) {
   submit.type = 'submit';
   submit.disabled = true;
   scan.disabled = add.disabled = true;
-  toolbar.append(label('Скриншот', file), label('Что искать', category), scan);
+  toolbar.append(label('Скриншоты', file), label('Что искать', category), scan);
   form.append(toolbar, status, preview, review, add, submit);
-  section.append(el('h2', 'Распознавание скриншота'),
-    el('p', 'Сверь найденные иконки и введи уровни, координаты, повороты и количества. Изображение обрабатывается в браузере.'),
+  section.append(el('h2', 'Распознавание скриншотов'),
+    el('p', 'Выбери до пяти снимков без перекрывающихся строк. Проверим их в браузере. Сверь значки и заполни недостающие данные.'),
     el('p', 'Повторное добавление того же анимо без ID создаст вторую карточку.'), form);
   root.replaceChildren(section);
 
-  function addRow(match, source, type) {
+  function addRow(match, source, type, number) {
     const row = el('div', '', 'recognition-row');
+    if (number) row.append(el('strong', 'Снимок ' + number));
     if (match) row.append(screenshot(source, match));
     const chooser = el('select');
     for (const [id, name] of Object.entries(types)) chooser.add(new Option(name, id));
@@ -360,42 +362,72 @@ export function renderRecognition(root, {onResult}) {
   }
 
   async function run() {
-    const selected = file.files[0];
-    if (!selected) {
+    const selected = Array.from(file.files);
+    if (!selected.length) {
       status.textContent = 'Выбери PNG, JPEG или WebP.';
       return;
     }
-    if (selected.size > 20 * 1024 * 1024) {
-      status.textContent = 'Выбери изображение размером до 20 МБ.';
+    if (selected.length > 5 || selected.some(image => image.size > 20 * 1024 * 1024)) {
+      status.textContent = 'Можно выбрать до пяти изображений по 20 МБ каждое.';
       return;
     }
     if (rows.size && !window.confirm('Заменить текущие строки распознавания?')) return;
     const id = ++request;
-    const valid = () => id === request && root.contains(section);
+    const valid = () => id === request && section.isConnected;
+    review.inert = true;
     scan.disabled = add.disabled = submit.disabled = file.disabled = category.disabled = true;
     const update = text => { if (valid()) status.textContent = text; };
+    let current = 1;
     update('Загружаем иконки из справочника…');
     try {
-      const result = await recognize(selected, catalog, category.value, valid, update);
-      if (!result || !valid()) return;
-      const full = canvas(result.source.width, result.source.height);
-      full.getContext('2d').putImageData(result.source, 0, 0);
-      full.setAttribute('role', 'img');
-      full.setAttribute('aria-label', 'Загруженный скриншот');
-      preview.replaceChildren(el('summary', 'Посмотреть скриншот'), full);
-      preview.hidden = false;
-      preview.open = false;
+      const images = [], seen = new Set(), previews = document.createDocumentFragment();
+      let count = 0, repeated = 0;
+      for (const [index, image] of selected.entries()) {
+        const number = index + 1;
+        current = number;
+        const progress = text => update('Снимок ' + number + ' из ' + selected.length + '. ' + text);
+        if (selected.length > 1) {
+          const key = new Uint8Array(await crypto.subtle.digest('SHA-256', await image.arrayBuffer())).join('.');
+          if (!valid()) return;
+          if (seen.has(key)) { repeated++; continue; }
+          seen.add(key);
+        }
+        const result = await recognize(image, catalog, category.value, valid, progress);
+        if (!result || !valid()) return;
+        const full = canvas(result.source.width, result.source.height);
+        full.getContext('2d').putImageData(result.source, 0, 0);
+        const title = 'Снимок ' + number + ' · совпадений ' + result.picked.length;
+        full.setAttribute('role', 'img');
+        full.setAttribute('aria-label', title);
+        previews.append(el('p', title), full);
+        images.push({...result, number});
+        count += result.picked.length;
+      }
+      if (count || !rows.size) {
+        preview.replaceChildren(el('summary', 'Посмотреть снимки (' + images.length + ')'), previews);
+        preview.hidden = false;
+        preview.open = !count;
+      }
+      if (!count) {
+        update('Совпадений нет. Попробуй более крупные значки или добавь строки вручную.' +
+          (rows.size ? ' Прежние строки сохранены.' : ''));
+        return;
+      }
       review.replaceChildren();
       rows.clear();
-      for (const match of result.picked) addRow(match, result.source, match.entry.type);
-      update(result.picked.length
-        ? 'Найдено совпадений: ' + result.picked.length + '. Проверь каждую строку перед передачей.'
-          + (result.picked.length === maxMatches ? ' Достигнут лимит. Для остальных иконок выбери одну категорию или обрежь скриншот.' : '')
-        : 'Совпадений нет. Попробуй скриншот с более крупными иконками или добавь строки вручную.');
+      for (const {source, picked, number} of images) {
+        for (const match of picked) addRow(match, source, match.entry.type, selected.length > 1 ? number : null);
+      }
+      const empty = images.filter(image => !image.picked.length).map(image => image.number);
+      update('Найдено совпадений: ' + count + '. Проверь каждую строку перед передачей.' +
+        (repeated ? ' Пропущено одинаковых файлов — ' + repeated + '.' : '') +
+        (empty.length ? ' Без совпадений — ' + empty.join(', ') + '.' : '') +
+        (images.some(image => image.picked.length === maxMatches) ? ' Достигнут лимит в 60 значков на снимок. Выбери одну категорию или обрежь снимок.' : ''));
     } catch {
-      update('Не удалось прочитать изображение. Попробуй другой PNG, JPEG или WebP.');
+      update('Не удалось прочитать снимок ' + current + '. Замени его и повтори распознавание.' + (rows.size ? ' Прежние строки сохранены.' : ''));
     } finally {
       if (valid()) {
+        review.inert = false;
         scan.disabled = add.disabled = file.disabled = category.disabled = false;
         submit.disabled = !rows.size;
       }
@@ -439,7 +471,7 @@ export function renderRecognition(root, {onResult}) {
     if (!root.contains(section)) return;
     catalog = entries;
     scan.disabled = add.disabled = false;
-    status.textContent = 'Выбери скриншот. Можно искать во всех категориях или выбрать одну.';
+    status.textContent = 'Можно искать во всех категориях или выбрать одну.';
   }).catch(() => {
     if (root.contains(section)) status.textContent = 'Не удалось загрузить справочники. Открой раздел заново.';
   });

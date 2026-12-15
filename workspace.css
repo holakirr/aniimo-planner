@@ -150,3 +150,28 @@ button.bp-marker:not([aria-pressed=true],.bp-invalid,.flow-source,.flow-consumer
   .pair-dialog .roster-table td{padding-top:.12rem}
   .pair-dialog .roster-comparison-note{font-size:.79rem}
 }
+.advice-trigger{font-size:.88rem;color:#124c44;background:#fff2c9;border-color:#dbc17e;min-height:40px}
+.advice-trigger:after{content:' →'}
+.advice{width:min(710px,96vw);padding:0;max-height:90dvh;border:0;border-radius:20px;color:var(--ink);background:var(--cream)}
+.advice::backdrop{background:#0b3029a6}
+.advice header{display:flex;position:sticky;top:0;align-items:center;justify-content:space-between;padding:1rem 1.15rem;gap:.45rem;background:#164d43;color:white}
+.advice header button{color:var(--ink);font-size:.85rem}
+.advice h2{margin:0;font-size:clamp(1.15rem,4vw,1.55rem)}
+.advice-body{padding:1rem 1.15rem;overflow-wrap:anywhere}
+.advice-body p,.advice-body small{color:var(--muted);font-size:.89rem;margin:0}
+.advice-body .advice-meta{margin-bottom:.75rem}
+.advice-body section{display:flex;gap:.65rem;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:.9rem 0}
+.advice-body h3{margin:0 0 .25rem;font-size:1.04rem}
+.advice-body .advice-group{font-size:1.2rem;background:#e6f4ea;padding:.75rem;border-radius:10px}
+.advice-body section :is(a,button){text-decoration:none;font-size:.86rem;font-weight:650;color:white;background:var(--green);padding:.56rem .8rem;border:0;border-radius:10px;flex-shrink:0}
+.advice-body section :is(a,button):hover{background:#104c42}
+.advice-body small{display:block;border-top:1px solid var(--line);padding-top:.7rem;font-size:.8rem}
+@media(max-width:560px){
+ .advice-body section{align-items:flex-start;flex-direction:column}
+ .advice-body,.advice header{padding:.8rem}
+ .advice-trigger{font-size:.8rem;padding:.4rem .6rem}
+}
+.advice-body section>div{flex:1;min-width:0}
+.advice-gap{display:flex;gap:.8rem;align-items:baseline;justify-content:space-between;margin:.32rem 0;background:#eaf3eb;font-size:.88rem;padding:.32rem .55rem;border-radius:.42rem}
+.advice-gap strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:560px){.advice-body section>div{width:100%}}

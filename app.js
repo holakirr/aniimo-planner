@@ -46,6 +46,7 @@ async function openView() {
   const key = Object.hasOwn(routes, name) ? name : 'base';
   const route = routes[key];
   files.open=false;
+  document.querySelector('.advice-trigger')?.remove();
   document.querySelector('#file-actions').replaceChildren();
   document.body.dataset.view=key;
   document.querySelector('#files summary').classList.toggle('current',key==='sync');

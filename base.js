@@ -295,6 +295,64 @@ export async function renderBase(root,{facilityId}={}) {
     const v=view(),r=canvas.getBoundingClientRect();
     return {x:snap(v.x+(e.clientX-r.left)/r.width*v.w),z:snap(v.z+(e.clientY-r.top)/r.height*v.h)};
   }
+  function mapName(item) {
+    const name=buildings.get(item.buildingId).name;
+    return /^\d+$/.test(item.instanceId)?name+' №'+item.instanceId:name;
+  }
+  function findOnMap() {
+    const dialog=el('dialog','bp-find'), input=el('input'), list=el('div','bp-matches');
+    dialog.setAttribute('aria-label','Постройки на карте');
+    const heading=el('header');
+    heading.append(el('strong','','Найти на карте'),button('Закрыть',()=>dialog.close()));
+    input.type='search';
+    input.placeholder='Название, номер или рецепт';
+    input.setAttribute('aria-label',input.placeholder);
+    input.autofocus=true;
+    const count=el('small','muted');
+    count.setAttribute('role','status');
+    const normalize=text=>text.toLowerCase().replaceAll('ё','е').replace(/[№#]/g,'').trim();
+    function show(){
+      const query=normalize(input.value);
+      const words=query.split(/\s+/);
+      const matches=[];
+      for(const item of plan.items){
+        const name=mapName(item), recipe=recipes[item.recipeId]?.name||'';
+        const text=normalize(name+' '+recipe+(name.includes('хранилища')?' склад':''));
+        if(!words.every(word=>text.includes(word)))continue;
+        const row=button('',()=>{
+          if(!plan.items.includes(item)){show();return;}
+          dialog.close();
+          selected=item.instanceId;full=false;focusOn(item);
+          drawHeader();drawPanel();
+          canvas.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+          canvas.scrollIntoView({block:'center'});
+        });
+        const copy=el('span');
+        copy.append(el('strong','',name),el('small','','Ур. '+item.level+' · X '+item.x+' / Z '+item.z+(recipe?' · '+recipe:'')));
+        row.append(image(buildings.get(item.buildingId)),copy);
+        if(item.instanceId===selected)row.setAttribute('aria-current','true');
+        if(query===item.instanceId)matches.unshift(row);else matches.push(row);
+      }
+      count.textContent=matches.length?'Найдено '+matches.length+' из '+plan.items.length:'Ничего не найдено. Проверь название или номер.';
+      list.replaceChildren(...matches);
+      list.scrollTop=0;
+    }
+    input.oninput=show;
+    dialog.onkeydown=e=>{
+      if(e.isComposing)return;
+      if(e.target===input && e.key==='Enter'){e.preventDefault();list.firstElementChild?.click();}
+      if(!['ArrowDown','ArrowUp'].includes(e.key))return;
+      if(e.target!==input && e.target.parentNode!==list)return;
+      e.preventDefault();
+      if(e.target===input)list.firstElementChild?.focus();
+      else if(e.key==='ArrowDown')e.target.nextElementSibling?.focus();
+      else (e.target.previousElementSibling||input).focus();
+    };
+    dialog.onclose=()=>dialog.remove();
+    dialog.append(heading,input,count,list);
+    root.append(dialog);
+    show();dialog.showModal();
+  }
   function position(marker,item) {
     const v=view(),[w,h]=dimensions(item,buildings);
     marker.style.left=(item.x-v.x)/v.w*100+'%';marker.style.top=(item.z-v.z)/v.h*100+'%';
@@ -330,7 +388,7 @@ export async function renderBase(root,{facilityId}={}) {
     canvas.style.backgroundPosition=(((-v.x)%1)/v.w*100)+'% '+(((-v.z)%1)/v.h*100)+'%';
     for (const item of plan.items) {
       const b=buildings.get(item.buildingId),marker=el('button','bp-marker');
-      marker.type='button';marker.title=b.name+' · X '+item.x+' / Z '+item.z;
+      marker.type='button';marker.title=mapName(item)+' · X '+item.x+' / Z '+item.z;
       if(links?.has(item))marker.classList.add('flow-'+links.get(item));
       if(missing.get(item)?.length){
         marker.title+=' · Нет источника в плане — '+missing.get(item).join(', ');
@@ -345,7 +403,12 @@ export async function renderBase(root,{facilityId}={}) {
       const orientation=el('span','bp-orientation','▴');
       orientation.setAttribute('aria-hidden','true');
       orientation.style.transform='rotate('+item.rotation+'deg)';
-      marker.append(image(b),orientation,el('span','bp-map-label',b.name));position(marker,item);
+      const label=el('span','bp-map-label',mapName(item));
+      const relX=(item.x-v.x)/v.w;
+      if(relX<.3)label.classList.add('at-left');
+      if(relX>.7)label.classList.add('at-right');
+      if((item.z-v.z)/v.h>.72)label.classList.add('above');
+      marker.append(image(b),orientation,label);position(marker,item);
       marker.addEventListener('click',()=>selectItem(item.instanceId));
       marker.onpointerdown=e=>{
         if(e.button!==0) return;
@@ -503,10 +566,10 @@ export async function renderBase(root,{facilityId}={}) {
       const initial=storedPlan;
       templatePicker(plan.rv,catalog,(rv,items)=>replaceLayout(rv,items,initial)?'':note.textContent);
     });
-    const optimizeButton=button('Оптимизировать базу',()=>{
+    function startOptimizer(initialGoal){
       const initial=storedPlan;
       if(initial!==readDraft()){refreshVisiblePlan();message('План обновился. Открой оптимизацию заново.');return;}
-      openOptimizer(structuredClone(plan),{catalog,buildings,
+      openOptimizer(structuredClone(plan),{catalog,buildings,initialGoal,
         specialize:goal=>{
           if(!root.isConnected||storedPlan!==initial||readDraft()!==initial){
             message('План изменился. Открой оптимизацию заново.');return;
@@ -521,7 +584,34 @@ export async function renderBase(root,{facilityId}={}) {
         full=true;draw();message('Оптимизированный план сохранён в этом браузере.');
         return true;
       });
-    },'primary');
+    }
+    const optimizeButton=button('Оптимизировать базу',()=>startOptimizer(),'primary');
+    if(root.isConnected){
+      const heading=document.querySelector('.guide-heading');
+      const trigger=heading?.querySelector('.advice-trigger')||button('Что улучшить',()=>{},'advice-trigger');
+      trigger.onclick=async()=>{
+        trigger.disabled=true;
+        try{
+          const {showAdvice}=await import('./advice.js');
+          if(!root.isConnected)return;
+          await showAdvice(root,plan,{catalog,buildings,jobs,owned:getOwnedAniimo(),expected:storedPlan,
+            size:item=>dimensions(item,buildings),
+            optimize:goal=>{
+              if(goal==='grid'){
+                previewPower();
+                powerPanel.scrollIntoView({block:'nearest'});
+              }else startOptimizer(goal);
+            },
+            focus:item=>{
+              selected=item.instanceId;full=false;showChain=true;
+              toggle.setAttribute('aria-pressed','true');
+              focusOn(item);draw();canvas.scrollIntoView({block:'center'});
+            }});
+        }catch{message('Не удалось открыть рекомендации. Обнови страницу.');}
+        finally{trigger.disabled=false;}
+      };
+      if(heading&&!trigger.isConnected)heading.append(trigger);
+    }
     const steps=button('Шаги',()=>import('./steps.js').then(m=>m.openSteps()));
     const analytics=el('a','bp-report','Аналитика');
     analytics.href='#analytics';
@@ -543,6 +633,11 @@ export async function renderBase(root,{facilityId}={}) {
     tools.append(button(full?'Приблизить':'Вся карта',()=>{
       full=!full;const i=selectedItem();if(!full&&i)focusOn(i);draw();
     }));
+    const find=button('',findOnMap,'bp-map-find');
+    find.title='Найти на карте';
+    find.setAttribute('aria-label',find.title);
+    find.disabled=!plan.items.length;
+    tools.prepend(find);
     tools.append(layerGroup);
     if(selectedItem()?.recipeId || showChain)tools.append(toggle);
     controls.append(tools);
@@ -557,10 +652,9 @@ export async function renderBase(root,{facilityId}={}) {
       panel.append(el('p','bp-cycle','Расчёт при загрузке снимка · подключение через №'+power.node+' · расход '+power.cost+' · запас после подключения '+power.after));
     }
     if(item?.climatePlan) panel.append(el('p','bp-cycle','При загрузке снимка предложен перенос после завершения цикла. Расчётный коэффициент '+item.climatePlan.after));
-    if(item && plan.audit)panel.append(el('strong','','№'+item.instanceId));
     if(!item){panel.append(el('h2','','Место для постройки'),el('p','muted','Добавь постройку из каталога ниже.'));return;}
     const b=buildings.get(item.buildingId), l=b.levels.find(l=>l.level===item.level);
-    const top=el('div','bp-inspector-title');top.append(image(b),el('h2','',b.name));panel.append(top);
+    const top=el('div','bp-inspector-title');top.append(image(b),el('h2','',mapName(item)));panel.append(top);
     panel.append(el('p','muted',l.w+' × '+l.h+' · '+countLabel(b)));
     panel.append(select('Уровень постройки',b.levels.map(l=>[l.level,l.level+' ур. · RV '+l.rv,l.rv>plan.rv]),item.level,value=>{
       const lev=b.levels.find(l=>l.level===Number(value));if(!lev||lev.rv>plan.rv)return;

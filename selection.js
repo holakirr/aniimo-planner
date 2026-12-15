@@ -191,7 +191,7 @@ function card(row, stat, showEvolution, comparePair) {
   return item;
 }
 
-export function renderSelection(host, pets, catalog, plan, showEvolution, comparePair) {
+export function renderSelection(host, pets, catalog, plan, showEvolution, comparePair, advice) {
   host.classList.add('aniimo-selection');
   const tools = element('div', null, 'selection-tools');
   const query = element('input');
@@ -209,18 +209,23 @@ export function renderSelection(host, pets, catalog, plan, showEvolution, compar
   more.type = 'button';
   tools.append(query, sort);
   host.replaceChildren(tools, tabs, note, list, more);
-  let rows, mode = 'best', limit = 18;
+  let rows, mode = advice?.mode||'best', limit = 18;
+  let exact=advice?.id;
+  function clearFocus(){
+    if(exact){exact=null;query.value='';}
+  }
+  if(exact)query.value='№'+exact;
   const buttons = modes.map(([key]) => {
     const button = element('button');
     button.type = 'button';
-    button.onclick = () => { mode = key; draw(); };
+    button.onclick = () => { clearFocus(); mode = key; draw(); };
     tabs.append(button);
     return button;
   });
   function draw(count = 18) {
     limit = count;
     const term = query.value.trim().toLowerCase().replace(/^№/, '');
-    const found = rows.filter(({pet, form}) => [pet.name, pet.id, pet.talents, form?.name, form?.en, form?.form]
+    const found = rows.filter(({pet, form}) => exact ? pet.id===exact : [pet.name, pet.id, pet.talents, form?.name, form?.en, form?.form]
       .join(' ').toLowerCase().includes(term));
     modes.forEach(([key, label], i) => {
       buttons[i].textContent = label + ' · ' + found.filter(row => row[key]).length;
@@ -240,11 +245,11 @@ export function renderSelection(host, pets, catalog, plan, showEvolution, compar
       note.textContent='Для подробного отбора загрузи снимок с характером, талантами и шестью индивидуальными параметрами. Сейчас можно сравнить заполненные параметры.';
     }
     list.replaceChildren(...filtered.slice(0, limit).map(row => card(row, Number(sort.value), showEvolution, comparePair)));
-    if (!filtered.length) list.append(element('p', term ? 'По запросу ничего не найдено.' : 'Подходящих анимо нет.'));
+    if (!filtered.length) list.append(element('p', exact ? 'Рекомендация больше не подходит. Выбери категорию заново.' : term ? 'По запросу ничего не найдено.' : 'Подходящих анимо нет.'));
     more.hidden = limit >= filtered.length;
   }
   more.onclick = () => draw(limit + 18);
-  query.oninput = () => draw();
+  query.oninput = () => {exact=null;draw();};
   sort.onchange = () => { rows = selectAniimo(pets, catalog, plan, Number(sort.value)); draw(); };
   sort.onchange();
 }

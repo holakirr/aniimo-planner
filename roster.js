@@ -117,6 +117,12 @@ export async function renderRoster(root) {
   const jobs = [...new Set(forms.flatMap(form => Object.keys(form.jobs)))].sort();
   const journal=new Set(loadList('aniimo.companion.journal.v1'));
   let tab = location.hash==='#roster?evolution=1' ? 'Эволюция' : journal.size && location.hash==='#roster?journal=1' ? 'Журнал' : records().length?'Коллекция':'Каталог', query = '', element = '', job = '', reserveFilter = '', visible = 30;
+  const params=new URLSearchParams(location.hash.split('?')[1]||'');
+  let advice=null;
+  if(['develop','evolve','review','fighter'].includes(params.get('advice')) && params.get('id')){
+    tab='Отбор';
+    advice={mode:params.get('advice'),id:params.get('id')};
+  }
   let selectedPetId;
   let compare = loadList(comparisonKey).filter(key => typeof key === 'string').slice(0, 3);
 
@@ -175,6 +181,7 @@ export async function renderRoster(root) {
   };
 
   function changeTab(next, petId) {
+    advice=null;
     selectedPetId=petId;
     tab = next; visible = 30; query = ''; element = ''; job = ''; reserveFilter = '';
     status.textContent = '';
@@ -514,7 +521,7 @@ export async function renderRoster(root) {
         dialog.onclose=()=>dialog.remove();
         mounted.append(dialog);
         dialog.showModal();
-      });
+      },advice);
     }).catch(()=>{
       host.replaceChildren(h('p',evolution?'Не удалось загрузить справочник эволюций.':'Не удалось открыть подбор.'),btn('Повторить',draw));
     });

@@ -247,6 +247,7 @@ export function openOptimizer(plan,context,commit){
     goal.add(grid);
   }
   goal.querySelector('[value=rv]').disabled=plan.rv>=limits.length;
+  if(context.initialGoal)goal.value=context.initialGoal;
   goalLabel.append(goal);productLabel.append(product);productLabel.hidden=true;
   const speed=rateInput('workloadRate'),delivery=rateInput('carrierRate');
   const speedLabel=node('label','Работа, ед./с'),deliveryLabel=node('label','Один переносчик, ед./ч');
@@ -304,6 +305,7 @@ export function openOptimizer(plan,context,commit){
       for(const [id,p] of products)product.add(new Option(p.name,id));
       goal.querySelector('[value=product]').disabled=!products.length;
       ready=true;reset();
+      if(context.initialGoal && goal.value===context.initialGoal && dialog.open)await calculate();
     }catch{loadError='Не удалось загрузить данные для этой цели. Проверь соединение и открой расчёт заново.';reset();}
   }
   async function calculate(){
