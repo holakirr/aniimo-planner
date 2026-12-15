@@ -1,3 +1,4 @@
+import {stockLabel} from './stock-count.js';
 const types = {pets:'Анимо', buildings:'Постройки', stock:'Ресурсы'};
 const asset = path => new URL(path, import.meta.url).href;
 const pause = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -216,6 +217,18 @@ async function recognize(file, catalog, category, valid, update) {
     if (!picked.some(other => overlaps(match, other))) picked.push(match);
   }
   picked.sort((a,b) => a.y - b.y || a.x - b.x);
+  const stock = picked.filter(match => match.entry.type === 'stock');
+  if (stock.length && valid()) {
+    update('Читаем количество ресурсов…');
+    const original = await createImageBitmap(file);
+    try {
+      for (const [i, match] of stock.entries()) {
+        if (i % 6 === 0) await pause();
+        if (!valid()) return null;
+        match.reading = stockLabel(original, source, match);
+      }
+    } finally { original.close(); }
+  }
   return {source, picked};
 }
 
@@ -292,14 +305,23 @@ export function renderRecognition(root, {onResult}) {
   toolbar.append(label('Скриншоты', file), label('Что искать', category), scan);
   form.append(toolbar, status, preview, review, add, submit);
   section.append(el('h2', 'Распознавание скриншотов'),
-    el('p', 'Выбери до пяти снимков без перекрывающихся строк. Проверим их в браузере. Сверь значки и заполни недостающие данные.'),
+    el('p', 'До пяти снимков. Для склада выбери «Ресурсы». Оставь видимыми целые числа под значками. Повторы одного ресурса не суммируются. Снимки остаются в браузере.'),
     el('p', 'Повторное добавление того же анимо без ID создаст вторую карточку.'), form);
   root.replaceChildren(section);
 
-  function addRow(match, source, type, number) {
+  function addRow(match, source, type, number, group = []) {
     const row = el('div', '', 'recognition-row');
     if (number) row.append(el('strong', 'Снимок ' + number));
     if (match) row.append(screenshot(source, match));
+    if (group.length) {
+      const evidence = el('div', '', 'recognition-evidence');
+      for (const item of group) {
+        const sample = el('div');
+        sample.append(el('small', 'Снимок ' + item.number), item.match.reading.label);
+        evidence.append(sample);
+      }
+      row.append(evidence);
+    }
     const chooser = el('select');
     for (const [id, name] of Object.entries(types)) chooser.add(new Option(name, id));
     chooser.value = type;
@@ -311,6 +333,7 @@ export function renderRecognition(root, {onResult}) {
     function drawFields() {
       const values = entry();
       fields.replaceChildren();
+      row.classList.remove('recognition-uncertain');
       inputs = {};
       if (!values) return;
       if (chooser.value === 'buildings') {
@@ -334,6 +357,26 @@ export function renderRecognition(root, {onResult}) {
       } else {
         const pet = chooser.value === 'pets';
         const [field, input] = numeric(pet ? 'Уровень' : 'Количество', pet ? 1 : 0);
+        if (!pet) {
+          input.max = 999999999;
+          if (group.length && values.id === match.entry.id) {
+            const counts = new Set(group.map(item => item.match.reading.count));
+            const [value] = counts;
+            if (counts.size === 1 && value !== null) {
+              input.value = String(value);
+              field.append(el('small', group.length > 1 ? 'Совпало на всех фрагментах' : 'Проверь число'));
+            } else {
+              row.classList.add('recognition-uncertain');
+              field.append(el('small', counts.size > 1 ? 'Сверь фрагменты и укажи остаток' : 'Введи остаток со снимка'));
+              for (const count of counts) if (count !== null) {
+                fields.append(button('Взять ' + count, () => {
+                  input.value = String(count);
+                  input.dispatchEvent(new Event('input',{bubbles:true}));
+                }));
+              }
+            }
+          }
+        }
         inputs[pet ? 'level' : 'quantity'] = input;
         fields.append(field);
       }
@@ -415,11 +458,25 @@ export function renderRecognition(root, {onResult}) {
       }
       review.replaceChildren();
       rows.clear();
+      const groups = new Map();
       for (const {source, picked, number} of images) {
-        for (const match of picked) addRow(match, source, match.entry.type, selected.length > 1 ? number : null);
+        for (const match of picked) {
+          if (!match.reading) {
+            addRow(match, source, match.entry.type, selected.length > 1 ? number : null);
+            continue;
+          }
+          if (!groups.has(match.entry.id)) groups.set(match.entry.id, []);
+          groups.get(match.entry.id).push({match, source, number});
+        }
       }
+      for (const group of groups.values()) {
+        addRow(group[0].match, group[0].source, 'stock', null, group);
+      }
+      const uncertain = [...review.querySelectorAll('.recognition-uncertain')];
+      review.prepend(...uncertain);
       const empty = images.filter(image => !image.picked.length).map(image => image.number);
-      update('Найдено совпадений: ' + count + '. Проверь каждую строку перед передачей.' +
+      update('Найдено совпадений: ' + count + '. Сверь значки и числа перед передачей.' +
+        (groups.size ? ' Ресурсов — ' + groups.size + '. Требуют ввода — ' + uncertain.length + '.' : '') +
         (repeated ? ' Пропущено одинаковых файлов — ' + repeated + '.' : '') +
         (empty.length ? ' Без совпадений — ' + empty.join(', ') + '.' : '') +
         (images.some(image => image.picked.length === maxMatches) ? ' Достигнут лимит в 60 значков на снимок. Выбери одну категорию или обрежь снимок.' : ''));

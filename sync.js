@@ -305,6 +305,22 @@ export async function renderSync(root) {
     if(!isScreen && data?.format==='aniimo-journal')return journal(data,raw);
     const {summary,notes,next,optional}=prepare(data,isScreen,ctx,raw,replace);
     const options=[];
+    const plan=getBasePlan();
+    const target=plan.rv+1;
+    const stockImport=isScreen && Object.keys(data.stock).length>0;
+    const level=stockImport && !plan.example && progress.levels[target];
+    if(level) {
+      const balances=JSON.parse(next[1]).stock;
+      const shortages=el('ul');
+      for(const [id,needed] of Object.entries(level.needs)) {
+        const have=balances[id];
+        const missing=needed-(validCount(have)?have:0);
+        if(missing>0) shortages.append(el('li',progress.items[id].name+' · '+
+          (validCount(have)?'не хватает '+missing.toLocaleString('ru-RU'):'нужно '+needed.toLocaleString('ru-RU')+', запас неизвестен')));
+      }
+      options.push(el('h3','До RV '+target+' после сохранения'),shortages.childElementCount
+        ? shortages : el('p','Все материалы собраны. Проверь остальные условия в разделе «Развитие».'));
+    }
     const mapOnly=!isScreen && raw[2] && Array.isArray(data?.objects) && !optional;
     if(optional || mapOnly) {
       const label=el('label'),toggle=el('input');
@@ -335,6 +351,11 @@ export async function renderSync(root) {
           if(!save.isConnected)return;
           persist(raw,next);
           show(el('h2','Данные сохранены'),el('p','Обновлена только копия в браузере.'));
+          if(stockImport) {
+            const link=el('a',level?'Рассчитать производство для RV '+target:'Указать цель развития');
+            link.href=level?'#progression?target='+target:'#progression';
+            preview.append(link,el('br'));
+          }
           for (const [route,label] of [['base','План базы'],['roster','Анимо'],['analytics','Аналитика']]) {
             const a=el('a',label);a.href='#'+route;preview.append(a,' ');
           }
