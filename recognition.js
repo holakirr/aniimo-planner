@@ -1,3 +1,5 @@
+import {materialSamples,additionalMatches} from './inventory-match.js';
+import {inBox,portraitSamples,regularBox} from './portrait-match.js';
 import {faceTemplates,groupPortraits,boxPortraits,inventorySlots,stripReading} from './inventory-grid.js';
 import {stockLabel} from './stock-count.js';
 const types = {pets:'Анимо', buildings:'Постройки', stock:'Ресурсы'};
@@ -58,7 +60,9 @@ async function makeTemplate(entry) {
   const scale = 80 / Math.max(image.naturalWidth, image.naturalHeight);
   const width = Math.max(1, Math.round(image.naturalWidth * scale));
   const height = Math.max(1, Math.round(image.naturalHeight * scale));
-  const original = describeTemplate(entry, imageData(image, width, height));
+  const pixels=imageData(image,width,height);
+  const original = describeTemplate(entry,pixels);
+  if(original && entry.type==='pets') original.portraits=portraitSamples(pixels);
   const square = Math.abs(Math.log(width / height)) > .065
     ? describeTemplate(entry, imageData(image, 80, 80)) : null;
   return [original, square].filter(Boolean);
@@ -216,15 +220,29 @@ async function recognize(file, catalog, category, valid, update) {
     references.push(...batch.filter(Boolean).flat());
   }
   if(slots.length) {
+    const extra=await materialSamples(catalog);
     const original=await createImageBitmap(file);
     try {
       const picked=[],unknown=[];
       for(const strip of slots.slice(0,maxMatches)) {
         if(!valid()) return null;
         const options=slotMatches(source,strip,references);
+        const candidates=additionalMatches(source,strip,extra);
         const reading=stripReading(original,source,strip);
-        const [best,second]=options;
-        if(best && best.score<22 && (second?.score??30)-best.score>=6) {
+        const [icon,runner]=options;
+        const [extraIcon,extraRunner]=candidates;
+        // Seed bags have identical silhouettes. Their central emblems carry
+        // the evidence, so require a distinct lead amongst bag signatures.
+        const detailed=extraIcon && extraIcon.score<23 &&
+          (extraRunner?.score??35)-extraIcon.score>=1.8 && extraIcon.score+2<(icon?.score??30);
+        const best=detailed ? extraIcon : icon;
+        // Gold tiles can show a mutated crop with the same silhouette as
+        // its ordinary counterpart. Never credit those as regular produce.
+        const corner=4*((strip.top-strip.width+4)*source.width+strip.left+4);
+        const [r,g,b]=source.data.subarray(corner,corner+3);
+        const rare=r>180 && g>110 && r-g>22 && g-b>45;
+        const margin=best && Math.max(2,Math.min(6,best.score*.22));
+        if(!rare && (detailed || (best && best.score<22 && (runner?.score??30)-best.score>=margin))) {
           picked.push({...best,x:strip.left,y:strip.top-strip.width,width:strip.width,height:strip.width,reading});
         } else {
           unknown.push({x:strip.left,y:strip.top-strip.width,width:strip.width,height:strip.width,reading,
@@ -234,6 +252,25 @@ async function recognize(file, catalog, category, valid, update) {
       }
       if(split || picked.length>=2) return {source,picked,split,unknown,unmatched:slots.length-picked.length};
     } finally {original.close();}
+  }
+  if(!category || category==='pets') {
+    const regular=await regularBox(source,references,valid,boxes);
+    if(!valid()) return null;
+    if(regular.length>=4 && regular.length>=boxes.length*.75) {
+      const groups=new Map();
+      for(const box of regular) {
+        const entry=box.identity;
+        if(!groups.has(entry.id)) groups.set(entry.id,{...box,entry,boxes:[]});
+        groups.get(entry.id).boxes.push(box);
+      }
+      for(const box of boxes) {
+        if(inBox(box,source,regular[0].origin) && !regular.some(b=>overlaps(b,box))) {
+          const [unknown]=groupPortraits(source,[box],references,[]);
+          groups.set(box,unknown);
+        }
+      }
+      return {source,picked:[...groups.values()]};
+    }
   }
   const matches = [];
   const limit = Math.min(230, Math.round(Math.max(source.width, source.height) * .64));

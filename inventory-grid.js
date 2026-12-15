@@ -30,12 +30,12 @@ export function inventorySlots({data,width,height}) {
     if(top+b.height<height && !rows.some(r=>Math.abs(r.top-top)<4)) rows.push({...b,top});
   }
   for(const col of anchors) for(const row of rows) {
-    if(Math.abs(col.width-row.width)>2 ||
+    if(Math.abs(col.width-row.width)>3 ||
       right.some(b=>Math.abs(b.left-col.left)<4 && Math.abs(b.top-row.top)<4)) continue;
     const top=row.top,left=col.left;
     let light=0,colour=0;
     for(let x=left+3;x<left+col.width-3;x++) {
-      light+=white[(top+1)*width+x];
+      light+=white[(top+1)*width+x] || white[(top+2)*width+x] || white[(top+3)*width+x];
       const i=((top-4)*width+x)*4;
       if(Math.max(data[i],data[i+1],data[i+2])-Math.min(data[i],data[i+1],data[i+2])>30) colour++;
     }
