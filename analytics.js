@@ -158,7 +158,10 @@ export async function renderAnalytics(root) {
     if (target) rv.value = String(target);
     rv.onchange = ()=>{target=Number(rv.value);refresh();};
     const controls = el('section','','an-controls');
-    controls.append(field('Период',hours),field('Работа, ед./с',speed),field('Один переносчик, ед./ч',delivery));
+    const ratePanel=el('details','','advanced-rates');
+    ratePanel.open=Boolean(root.querySelector('.advanced-rates[open]'));
+    ratePanel.append(el('summary','Скорости для прогноза'),field('Работа, ед./с',speed),field('Один переносчик, ед./ч',delivery));
+    controls.append(link('← План базы','#base'),field('Период',hours),ratePanel);
     if (target) controls.append(field('Цель развития',rv));
     const comparison = panel('Сравнение рецептов');
     comparison.hidden = true;
@@ -172,7 +175,9 @@ export async function renderAnalytics(root) {
       refresh('Данные изменились или хранилище недоступно. Проверь расчёт ещё раз.');
       return false;
     }
-    controls.append(button('Оптимизировать прибыль',()=>{
+    const detailed=el('details','','profit-details');
+    detailed.append(el('summary','Доход от продажи'),button('Сравнить рецепты по доходу',()=>{
+      if(!speed.validity.valid||!delivery.validity.valid)ratePanel.open=true;
       if (!speed.reportValidity() || !delivery.reportValidity() || !current()) return;
       const proposal = optimizeProfit(plan,ctx);
       const changes = [];
@@ -199,6 +204,7 @@ export async function renderAnalytics(root) {
         comparison.append(el('p','Маржа за '+ctx.hours+' ч · '+fmt(result.margin)+' → '+fmt(after.margin)+' монет. Проверь остатки для развития и питание построек перед сменой рецептов.'),
           table(['Постройка · X, Z','Сейчас','Предложение'],changes),balances(after.stock,result.stock,'Текущие рецепты','С новыми рецептами'),
           group('an-actions',button('Сохранить рецепты в черновик',()=>{
+            if(!speed.validity.valid||!delivery.validity.valid)ratePanel.open=true;
             if (!speed.reportValidity() || !delivery.reportValidity() || !current()) return;
             try {
               const raw = JSON.parse(localStorage.getItem(baseKey));
@@ -211,6 +217,7 @@ export async function renderAnalytics(root) {
       }
       comparison.scrollIntoView({block:'nearest'});
     },true));
+    controls.append(detailed);
     const store = el('details');
     store.append(el('summary','Запасы склада ('+Object.keys(stock).length+')'));
     product.onchange = ()=>{
@@ -219,6 +226,7 @@ export async function renderAnalytics(root) {
     };
     if (displayedStock !== (stock[product.value] || 0)) product.onchange();
     const edit = group('an-controls',field('Ресурс',product),field('Количество',quantity),button('Записать остаток',()=>{
+      if(!speed.validity.valid||!delivery.validity.valid)ratePanel.open=true;
       if (!speed.reportValidity() || !delivery.reportValidity() || !quantity.reportValidity() || !current()) return;
       try {
         const saved = JSON.parse(localStorage.getItem(progressKey))||{};

@@ -1,5 +1,16 @@
 import {mountGuide} from './guide.js';
 mountGuide();
+const files=document.querySelector('#files');
+document.querySelector('.utilities').append(document.querySelector('.guide-trigger'));
+document.addEventListener('click',event=>{
+  if(!files.contains(event.target)||event.target.closest('button,a'))files.open=false;
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape' && files.open){
+    files.open=false;
+    files.querySelector('summary').focus();
+  }
+});
 const routes = {
   base: {
     title: 'План базы',
@@ -12,7 +23,7 @@ const routes = {
     load: () => import('./roster.js').then(module => module.renderRoster)
   },
   sync: {
-    title: 'Импорт из игры',
+    title: 'Импорт данных',
     description: 'Загрузи файл, вставь код схемы или распознай скриншот. До сохранения можно проверить изменения. Всё обрабатывается в браузере.',
     load: () => import('./sync.js').then(module => module.renderSync)
   },
@@ -22,7 +33,7 @@ const routes = {
     load: () => import('./analytics.js').then(module => module.renderAnalytics)
   },
   progression: {
-    title: 'Развитие RV',
+    title: 'Развитие базы',
     description: 'Сверь запасы с требованиями уровня и рассчитай, сколько материалов ещё нужно произвести.',
     load: () => import('./progression.js').then(module => module.renderProgression)
   }
@@ -34,6 +45,10 @@ async function openView() {
   const params = new URLSearchParams(query);
   const key = Object.hasOwn(routes, name) ? name : 'base';
   const route = routes[key];
+  files.open=false;
+  document.querySelector('#file-actions').replaceChildren();
+  document.body.dataset.view=key;
+  document.querySelector('#files summary').classList.toggle('current',key==='sync');
   const root = document.createElement('section');
   root.setAttribute('aria-labelledby', 'page-title');
   const view = document.querySelector('#view');
@@ -44,7 +59,7 @@ async function openView() {
   document.querySelector('#page-title').textContent = route.title;
   document.querySelector('#page-description').textContent = route.description;
   for (const link of document.querySelectorAll('nav a')) {
-    if (link.hash === '#' + key) link.setAttribute('aria-current', 'page');
+    if (link.hash === '#' + (key==='analytics'?'base':key)) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   try {

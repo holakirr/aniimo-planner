@@ -139,7 +139,7 @@ function build(host, pets, catalog, plan, data, selectedPetId) {
   const source = control('Источник');
   source.add(new Option('Коллекция · ' + owned.length, 'owned'));
   source.add(new Option('Каталог с ветками · ' + forms.length, 'catalog'));
-  if (!owned.length) source.value = 'catalog';
+  if (!owned.length || selectedPetId?.formId) source.value = 'catalog';
   const query = control('Поиск', 'input');
   query.type = 'search';
   query.placeholder = 'Имя, вид или номер';
@@ -209,7 +209,7 @@ function build(host, pets, catalog, plan, data, selectedPetId) {
   route.onchange = show;
   filter();
   if (selectedPetId) {
-    const index = found.findIndex(p => p.id === selectedPetId);
+    const index = found.findIndex(p => selectedPetId?.formId ? p.formId===selectedPetId.formId : p.id === selectedPetId);
     if (index >= 0) {
       choice.selectedIndex = index;
       change();

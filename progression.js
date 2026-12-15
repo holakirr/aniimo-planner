@@ -280,6 +280,30 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
       upgradeSeconds: isRV ? rvGoal().seconds : 0,
       unlockBy: isRV ? Number(state.target) : undefined,
     });
+    const next=root.querySelector('.pg-next');
+    const heading=document.createElement('h2');
+    heading.textContent=isRV?'Что осталось до RV '+state.target:'Что нужно для заказа';
+    next.replaceChildren(heading);
+    const jump=(label,field)=>{
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=label;
+      button.onclick=()=>{
+        field.focus({preventScroll:true});
+        field.scrollIntoView({block:'center',inline:'center'});
+        if(field.type==='number')field.select();
+      };
+      next.append(button);
+    };
+    const pending=root.querySelectorAll('[data-condition]:not(:checked)');
+    if(pending.length)jump('Проверить условия · '+pending.length,pending[0]);
+    const deficits=result.filter(row=>row.missing && goal[row.id]);
+    for(const row of deficits){
+      jump(data.items[row.id].name+' · не хватает '+fmt(row.missing)+' →',root.querySelector('[data-stock="'+row.id+'"]'));
+    }
+    const tip=document.createElement('p');
+    tip.textContent=deficits.length?'Выбери материал, чтобы уточнить остаток на складе.':pending.length?'Материалы собраны. Проверь условия повышения.':'По указанным запасам всё готово. Сверь результат в игре.';
+    next.insertBefore(tip,heading.nextSibling);
     root.querySelector('.pg-ready').textContent = ready + ' из ' + Object.keys(goal).length;
     for (const row of result) {
       const el = root.querySelector('[data-row="' + row.id + '"]');
@@ -326,13 +350,31 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
       '<p class="pg-save-error" role="status" hidden></p>' +
       (rv ? '<section class="pg-steps panel"></section>' : '') +
       '<div class="pg-layout"><section class="pg-table-panel panel"><h2>Материалы и запасы</h2><p class="muted">Укажи запасы склада. Расход сырья пересчитается по всем ступеням производства. '+(rv ? 'В таблице все материалы объединены в один заказ. План выше учитывает доступность построек и округляет циклы для каждого уровня.' : '')+'</p>' +
-      '<label class="pg-workrate">Скорость для рабочих циклов, ед./с на постройку <input data-workrate type="number" min="0.001" max="1000000" step="any" inputmode="decimal" value="' + workloadRate + '" placeholder="Не задана"></label>' +
+      '<details class="pg-rates"><summary>Скорость для прогноза</summary><label class="pg-workrate">Скорость для рабочих циклов, ед./с на постройку <input data-workrate type="number" min="0.001" max="1000000" step="any" inputmode="decimal" value="' + workloadRate + '" placeholder="Не задана"></label></details>' +
       '<div class="pg-scroll" tabindex="0" aria-label="Таблица материалов"><table><thead><tr><th>Материал</th><th>Нужно</th><th>На складе</th><th>Не хватает</th><th>Циклы</th></tr></thead><tbody>' + body.join('') +
       '</tbody></table></div><section class="pg-supply" aria-label="Производство по расстановке"></section></section><aside class="pg-side"><div class="pg-goal panel"><h2>' + (rv ? 'RV ' + startRV() + ' → RV ' + state.target : itemName(state.product)) +
       '</h2><span>Целевые позиции в наличии</span><strong class="pg-ready"></strong>' +
       (rv ? '<span>Длительность повышения</span><b>' + formatDuration(rvGoal().seconds) + '</b>' : '<span>Цель заказа</span><b>' + fmt(state.quantity) + ' шт.</b>') + '</div>' +
       (rv ? '<div class="panel pg-conditions"><h3>Условия уровня</h3>' + conditions + '</div>' : '') +
       '<p class="pg-note">Справочник от 1 ноября 2026 г. дополнен рецептами второго сезона 13 декабря. Расчёт использует базовый выход рецептов. Сезон, бонусы работников и доступность построек проверь в игре.</p></aside></div></div>';
+    const go=document.createElement('button');
+    go.className='primary prepare-rv';
+    go.textContent=rv?'Подготовиться к RV '+state.target:'Проверить материалы';
+    go.onclick=()=>{
+      const summary=root.querySelector('.pg-steps')||root.querySelector('.pg-table-panel');
+      const detail=summary.querySelector('details[data-rv]');
+      if(detail)detail.open=true;
+      const panel=root.querySelector('.pg-next');
+      panel.hidden=false;
+      panel.focus({preventScroll:true});
+      panel.scrollIntoView({block:'start'});
+    };
+    const panel=document.createElement('section');
+    panel.className='pg-next panel';
+    panel.tabIndex=-1;
+    panel.hidden=true;
+    root.querySelector('.pg-controls').after(panel);
+    root.querySelector('.pg-controls').append(go);
     refreshNumbers();
   }
   draw();

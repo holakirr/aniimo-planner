@@ -240,6 +240,12 @@ export function openOptimizer(plan,context,commit){
   const goal=node('select'),product=node('select');
   const goalLabel=node('label','Цель'),productLabel=node('label','Продукт');
   for(const [key,name] of goals)goal.add(new Option(name,key));
+  if(context.specialize){
+    goal.add(new Option('Сократить путь до складов','storage'));
+    const grid=new Option(plan.rv<12?'Электросеть с RV 12':'Подключить постройки к сети','grid');
+    grid.disabled=plan.rv<12;
+    goal.add(grid);
+  }
   goal.querySelector('[value=rv]').disabled=plan.rv>=limits.length;
   goalLabel.append(goal);productLabel.append(product);productLabel.hidden=true;
   const speed=rateInput('workloadRate'),delivery=rateInput('carrierRate');
@@ -265,6 +271,11 @@ export function openOptimizer(plan,context,commit){
   function reset(){
     proposal=null;save.hidden=true;run.hidden=false;
     productLabel.hidden=goal.value!=='product';
+    parameters.hidden=['grid','storage'].includes(goal.value);
+    if(parameters.hidden){
+      results.replaceChildren(node('p',goal.value==='grid'?'Проверим нагрузку сети и покажем, где добавить столбы.':'Покажем, куда передвинуть склады, чтобы сократить расстояние до производств.'));
+      return;
+    }
     results.replaceChildren(node('p','RV '+plan.rv+' · '+plan.items.length+' построек. Расчёт использует текущую карту и запасы из раздела «Развитие RV». Покупок не будет.'));
     if(ctx?.demo)results.append(node('p','Коллекция пуста. Покажем подходящие формы из каталога, состав останется прежним.'));
   }
@@ -291,7 +302,10 @@ export function openOptimizer(plan,context,commit){
     }catch{fail('Не удалось прочитать справочники или хранилище браузера. Проверь доступ и открой расчёт заново.');}
   }
   async function calculate(){
-    if(goal.disabled)return;
+    if(goal.disabled||!dialog.open)return;
+    if(['grid','storage'].includes(goal.value)){
+      close();context.specialize(goal.value);return;
+    }
     if(!speed.validity.valid||!delivery.validity.valid){
       parameters.open=true;
       form.reportValidity();return;

@@ -79,9 +79,14 @@ export function renderUpgradeSteps(host, steps, items, plan) {
   const seconds=steps.reduce((n,s)=>n+s.level.seconds+s.summary.seconds,0);
   const partial=steps.some(s=>s.summary.blocked.length || s.summary.untimed.length || s.conditions.length);
   host.replaceChildren(node('h2','План повышения'),
-    node('p',(plan.example?'Пример базы':'База')+' · RV '+plan.rv+' · '+
-      (partial?'Только известные таймеры':'Производство и повышение')+' · '+formatDuration(seconds),'pg-step-total'),
-    node('p','Этапы идут по очереди. Остатки переходят на следующий уровень. Для каждого уровня берём постройки из исходного плана. Время на задания, стройку, переноску и получение ресурсов извне не учтено. Скорость задаётся ниже.','pg-note'));
+    node('p',(plan.example?'Пример базы':'База')+' · RV '+plan.rv+' · '+(partial?'Есть невыполненные условия или нехватка данных':'Все этапы рассчитаны'),'pg-step-total'));
+  const timing=node('details');
+  timing.className='pg-timing';
+  timing.open=expanded.has(undefined);
+  timing.append(node('summary','Как рассчитано время'),
+    node('p','Сумма известных таймеров при последовательном выпуске и повышении — '+formatDuration(seconds)+
+      '. Это не срок готовности базы. Не учтены параллельные цепочки, стройка, переноска и задания. Для всех уровней берём исходную расстановку. Остатки переходят на следующий уровень.','pg-note'));
+  host.append(timing);
   if (steps.length && steps[0].rv-1 !== plan.rv) {
     host.append(node('p','Показан отдельный переход. Расчёт начинается с RV '+(steps[0].rv-1)+' и использует постройки из плана базы RV '+plan.rv+'.','pg-blocker'));
   }

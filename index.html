@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="./analytics.css">
   <link data-recognition-style rel="stylesheet" href="./recognition.css">
   <link data-steps-style rel="stylesheet" href="./steps.css">
+  <link rel="stylesheet" href="./workspace.css">
 </head>
 <body>
   <a class="skip" href="#workspace">К содержимому</a>
@@ -26,10 +27,17 @@
       <nav aria-label="Инструменты">
         <a href="#base"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M10 9v12m5-7h3m-3 3h3"/></svg><span>План базы</span></a>
         <a href="#roster"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7.5 13.5c1.7-2 2.5-3 4.5-3s2.8 1 4.5 3c1.1 1.3 2.5 2.2 2.5 4 0 1.6-1.1 2.5-2.6 2.5-1.4 0-2.6-1-4.4-1s-3 1-4.4 1C6.1 20 5 19.1 5 17.5c0-1.8 1.4-2.7 2.5-4Z"/><circle cx="4.5" cy="10" r="1.5"/><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="19.5" cy="10" r="1.5"/></svg><span>Анимо</span></a>
-        <a href="#progression"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 18h18M5 18V10h14v8M7 10l2-5h6l2 5M8 14h2m4 0h2"/><path d="M7 18v2m10-2v2"/></svg><span>Развитие RV</span></a>
-      <a href="#analytics"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v18h18M7 17v-5m6 5V5m6 12V9"/></svg><span>Аналитика</span></a>
-        <a href="#sync"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><span>Импорт</span></a>
+        <a href="#progression"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 18h18M5 18V10h14v8M7 10l2-5h6l2 5M8 14h2m4 0h2"/><path d="M7 18v2m10-2v2"/></svg><span>Развитие</span></a>
       </nav>
+      <div class="utilities">
+        <details id="files">
+          <summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 19V5h7l2 3h9v11z"/></svg>Файлы</summary>
+          <div class="file-menu">
+            <a href="#sync">Импорт данных</a>
+            <div id="file-actions"></div>
+          </div>
+        </details>
+      </div>
     </div>
   </header>
   <main id="workspace" tabindex="-1">
@@ -38,7 +46,7 @@
   </main>
   <footer class="page-foot"><details><summary>Хранение планов и источники</summary>
     <p>Неофициальный фанатский проект. Сайт не связан с издателем Aniimo и не управляет игровым аккаунтом.</p>
-    <p>План, коллекция и запасы сохраняются в этом браузере. Чтобы передать расстановку другому игроку, скачай схему во вкладке «План базы».</p>
+    <p>План, коллекция и запасы сохраняются в этом браузере. Чтобы передать расстановку другому игроку, выбери «Файлы → Скачать схему» в плане базы.</p>
     <p>Расчёты используют справочные данные от 1 ноября 2026 года. Портреты форм — из <a href="https://aniiland.wintira.win/aniimodex">Aniiland</a>, иллюстрации построек — из <a href="https://aniimo.gamevault.in/">GameVault</a>.</p>
   </details></footer>
   <noscript>Для планировщика включи JavaScript в браузере.</noscript>

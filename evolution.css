@@ -9,7 +9,7 @@
 .evo-box input {width:7.8rem;min-width:5rem}
 .evo-portraits {display:grid;grid-template-columns:1fr 1fr}
 .evo-box figure {display:grid;text-align:center;justify-items:center;align-content:start}
-.evo-box img {width:88px;height:88px;object-fit:contain}
+.evo-box img {width:88px;height:88px;object-fit:contain;border-radius:20px;background:#e6eee0}
 .evo-box table {width:100%;border-collapse:collapse;font-size:.87rem}
 .evo-box th,.evo-box td {text-align:right;padding:.32rem .15rem;border-bottom:1px solid var(--line)}
 .evo-box th:first-child {text-align:left}
