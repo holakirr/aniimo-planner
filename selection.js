@@ -1,8 +1,9 @@
+import {rolePicks} from './battle-team.js';
 import {individualTotal, isBattleReserve, talentEffects} from './roster-recommendations.js';
 
 const stats = ['ОЗ', 'АТК', 'Ф. защита', 'Восстановление', 'М. защита', 'СОКР'];
 const modes = [
-  ['best', 'Лучшие по формам'], ['develop', 'Развитие'], ['evolve', 'Эволюция'],
+  ['best', 'Лучшие по формам'], ['fighter', 'По боевым ролям'], ['develop', 'Развитие'], ['evolve', 'Эволюция'],
   ['review', 'Проверить дубли'], ['keep', 'Сохранить'],
 ];
 
@@ -90,6 +91,10 @@ export function selectAniimo(pets, catalog, plan, stat = -1) {
       row.best = leaders.has(row) && row.total !== null;
       row.develop = Boolean(row.best && row.complete);
       if (row.best && !completeGroup && row.complete) row.reasons.push('Часть записей неполная');
+      if(row.develop && completeGroup && group.length>1){
+        const other=group[0]===row?group[1]:group[0];
+        row.runner={pet:other.pet,value:other.value,total:other.total};
+      }
       row.next = nextSteps(row.pet, catalog);
       row.evolve = row.develop && row.next.length > 0;
       if (group.length === 1) row.reasons.push('Единственный экземпляр');
@@ -104,6 +109,8 @@ export function selectAniimo(pets, catalog, plan, stat = -1) {
       rows.push(row);
     }
   }
+  const picks=unique?rolePicks(rows.filter(r=>r.complete && !r.review && r.pet.protectionUnknown===false).map(r=>r.pet),catalog,plan):new Map();
+  for(const row of rows)row.fighter=picks.get(row.pet.id);
   return rows.sort((a,b) => b.value - a.value || b.total - a.total || a.pet.name.localeCompare(b.pet.name, 'ru'));
 }
 
@@ -134,6 +141,14 @@ function card(row, stat, showEvolution) {
     element('small', (form?.form || pet.variant || 'Форма неизвестна') + ' · в коллекции ' + row.count));
   top.append(title);
   item.append(top, element('strong', identity(pet)));
+  if(row.fighter)item.append(element('p',row.fighter,'selection-score'));
+  if(row.develop && row.runner){
+    const runner=row.runner;
+    const gain=row.value-runner.value;
+    item.append(element('p','Сравнение с №'+runner.pet.id+' · '+(stat<0?'сумма':stats[stat])+
+      ' '+row.value+' против '+runner.value+(gain?' (+'+gain+')':row.total!==runner.total?
+      ' · выше сумма параметров':pet.level!==runner.pet.level?' · выше уровень':' · равные показатели по критерию')));
+  }
   if (total !== null) {
     item.append(element('p', (stat < 0 ? '' : stats[stat] + ' ' + row.value + ' · ') +
       'Сумма индивидуальных уровней ' + total, 'selection-score'));
@@ -208,6 +223,7 @@ export function renderSelection(host, pets, catalog, plan, showEvolution) {
     const filtered = found.filter(row => row[mode]);
     note.textContent = {
       best: 'Сравниваем внутри каждой формы по выбранному параметру, затем по сумме и уровню. При равенстве показываем всех лидеров. Записи без шести параметров смотри в разделе «Сохранить».',
+      fighter: 'По одному кандидату на роль среди анимо с полными данными. Пропускаем работников базы и дубли из списка на проверку. Сначала учитываем уровень, затем таланты, индивидуальный параметр и характеристику формы. При равенстве предпочитаем резерв. Метки не меняются.',
       develop: 'Лидеры с полными параметрами. Перед развитием сверь таланты и характер с задачей анимо.',
       evolve: 'Следующие формы указаны в снимке. Сверь условия и стоимость в игре. Эволюция может изменить рабочие навыки.',
       review: 'Перед отпусканием сверь оба номера, назначения и защиту в игре. Здесь видны только дубли из снимка. Ничего не отпускается.',

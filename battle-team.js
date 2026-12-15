@@ -128,7 +128,7 @@ function card(row) {
   return el;
 }
 
-export function renderBattleTeam(host,pets,catalog,plan,reserve) {
+function rankFighters(pets,catalog,plan) {
   const busy=new Set([...(plan?.workers||[]), ...Object.values(plan?.pins||{})]);
   const rows=[], seen=new Set();
   let home=0, unavailable=0, unknown=0;
@@ -143,6 +143,30 @@ export function renderBattleTeam(host,pets,catalog,plan,reserve) {
     rows.push(candidate(pet,form,role));
   }
   rows.sort(compare);
+  return {rows,home,unavailable,unknown};
+}
+
+export function rolePicks(pets,catalog,plan) {
+  const {rows}=rankFighters(pets,catalog,plan);
+  const picks=new Map();
+  for(const [role,label] of Object.entries(names)){
+    const [leader,next]=rows.filter(row=>row.role===role && row.individual!==null && row.level!==null);
+    if(!leader)continue;
+    const reasons=[label,'ур. '+leader.level,attributes[leader.index]+' '+leader.individual];
+    if(leader.matches.length)reasons.push('Таланты — '+leader.matches.join(', '));
+    if(next){
+      const metrics=['уровень','совпадения талантов','индивидуальный параметр','характеристика формы','боевой резерв'];
+      const idx=leader.key.findIndex((v,i)=>v!==next.key[i]);
+      reasons.push(idx<0?'Равенство с №'+next.pet.id:
+        'Преимущество перед №'+next.pet.id+' — '+metrics[idx]+' ('+(leader.key[idx]===-1?'?':leader.key[idx])+' против '+(next.key[idx]===-1?'?':next.key[idx])+')');
+    }else reasons.push('Единственный подходящий кандидат');
+    picks.set(leader.pet.id,reasons.join(' · '));
+  }
+  return picks;
+}
+
+export function renderBattleTeam(host,pets,catalog,plan,reserve) {
+  const {rows,home,unavailable,unknown}=rankFighters(pets,catalog,plan);
   const task=selector('Задача',Object.keys(tasks).map(t=>[t,t]));
   const source=selector('Кого рассматривать',[['all','Все доступные'],['reserve','Только для боя']]);
   const bar=node('div',null,'roster-filters');

@@ -1,3 +1,4 @@
+import {connections,drawChain} from './chain.js';
 import {openOptimizer} from './optimizer.js';
 import {zoneControls,drawZones} from './zones.js';
 import {proposePower,pole,generator} from './power.js';
@@ -135,8 +136,16 @@ export async function renderBase(root,{facilityId}={}) {
   }
   layout.append(region,panel,deck);const layers=el('div','map-layers'),legend=el('div','zone-legend');
   const active=zoneControls(layers,draw);
-  let coverage;
-  region.append(controls,layers,canvas,legend,note);
+  let coverage,showChain=false;
+  const flow=el('section','bp-flow');
+  flow.hidden=true;
+  const toggle=button('Цепочки производства',()=>{
+    showChain=!showChain;
+    toggle.setAttribute('aria-pressed',String(showChain));
+    drawMap();
+  });
+  toggle.setAttribute('aria-pressed','false');
+  region.append(controls,layers,canvas,flow,legend,note);
   const logistics=el('section','bp-logistics');
   region.append(logistics);
   const powerPanel=el('section','bp-power');
@@ -262,12 +271,26 @@ export async function renderBase(root,{facilityId}={}) {
       canvas.scrollIntoView({block:'nearest'});
     });
     coverage=new Map(plan.items.map(item=>[item,mapCoverage.get(proposedById.get(item.instanceId)||item)]));
+    flow.hidden=!showChain;
+    const rows=showChain?connections(plan.items,recipes):[];
+    const missing=new Map(rows.map(row=>[row.item,row.missing]));
+    const links=showChain?drawChain(canvas,flow,rows,selectedItem(),buildings,v,item=>{
+      selected=item.instanceId;
+      focusOn(item);
+      drawPanel();
+      canvas.scrollIntoView({block:'nearest'});
+    }):null;
     canvas.style.setProperty('--bp-cell',100/v.w+'%');
     canvas.style.setProperty('--bp-row',100/v.h+'%');
     canvas.style.backgroundPosition=(((-v.x)%1)/v.w*100)+'% '+(((-v.z)%1)/v.h*100)+'%';
     for (const item of plan.items) {
       const b=buildings.get(item.buildingId),marker=el('button','bp-marker');
       marker.type='button';marker.title=b.name+' · X '+item.x+' / Z '+item.z;
+      if(links?.has(item))marker.classList.add('flow-'+links.get(item));
+      if(missing.get(item)?.length){
+        marker.title+=' · Нет источника в плане — '+missing.get(item).join(', ');
+        marker.append(el('span','bp-flow-alert','!'));
+      }
       const zone=coverage.get(item);
       if(zone?.text) marker.title+=' · '+zone.text;
       if(zone?.color) marker.style.setProperty('--coverage',zone.color);
@@ -465,7 +488,7 @@ export async function renderBase(root,{facilityId}={}) {
     const powerButton=button('Подобрать электросеть',()=>previewPower());
     powerButton.disabled=plan.rv<12;
     if(powerButton.disabled) powerButton.title='Электросеть доступна с RV 12';
-    tools.prepend(button('Подобрать места складов',previewStorage),powerButton);controls.append(tools);
+    tools.prepend(button('Подобрать места складов',previewStorage),powerButton);tools.append(toggle);controls.append(tools);
   }
   function drawPanel(){
     panel.replaceChildren();
