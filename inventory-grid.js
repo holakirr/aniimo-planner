@@ -27,9 +27,16 @@ export function inventorySlots({data,width,height}) {
   // A nearly empty panel has no neighbouring label. Allow an isolated
   // strip only when the opposite panel independently establishes a grid.
   const paired=new Set(slots);
+  // Scrolling can put a lone item anywhere vertically. A near-centre
+  // column across a wide gutter from a left-aligned grid is sufficient
+  // when exactly one side has neighbours.
+  function isolated(a,b) {
+    if(paired.has(a)===paired.has(b) || b.left-width/2>=.9*b.width) return false;
+    return a.left<1.6*b.width && b.left-a.right>b.width*.5;
+  }
   const boundary=strips.find(b=>b.left>=width/2 && b.left-width/2<1.6*b.width &&
     (strips.some(a=>a.right<width/2 && (paired.has(a)||paired.has(b)) &&
-      Math.abs(a.top-b.top)<=2 && Math.abs(a.width-b.width)<=2 &&
+      (Math.abs(a.top-b.top)<=2 || isolated(a,b)) && Math.abs(a.width-b.width)<=2 &&
       Math.abs(a.height-b.height)<=2) || (paired.has(b) && scrolled(b))) &&
     !strips.some(a=>Math.abs(a.width-b.width)<=2 && a.left<width/2+.24*b.width && a.right>width/2-.24*b.width));
   const split=Boolean(boundary);
