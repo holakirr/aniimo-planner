@@ -1,5 +1,7 @@
 // Local OCR for a single integer below a matched inventory icon.
 // Keep the original label visible even when the classifier abstains.
+import {readStrip} from './strip-digits.js';
+
 let templates;
 export function components(mask, w, h) {
   const seen = new Uint8Array(mask.length), boxes = [];
@@ -106,9 +108,13 @@ export function readCount({data,width:w,height:h}, lightStrip=false) {
       candidates.set(value,(candidates.get(value)||0)+1);
     }
   }
+  // On compressed screenshots the digit height can be just five pixels.
+  // Never override conflicting readings or apply strip geometry to a loose icon.
+  if(lightStrip && !candidates.size) return readStrip(gray,w,h);
   if(candidates.size!==1) return null;
   const [[value,votes]]=candidates;
-  return votes>=2 ? Number(value) : null;
+  if(votes>=2) return Number(value);
+  return lightStrip && readStrip(gray,w,h)===Number(value) ? Number(value) : null;
 }
 
 export function stockLabel(bitmap,source,match) {

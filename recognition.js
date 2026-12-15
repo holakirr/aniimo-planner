@@ -242,8 +242,15 @@ async function recognize(file, catalog, category, valid, update) {
         const [r,g,b]=source.data.subarray(corner,corner+3);
         const rare=r>180 && g>110 && r-g>22 && g-b>45;
         const margin=best && Math.max(2,Math.min(6,best.score*.22));
-        if(!rare && (detailed || (best && best.score<22 && (runner?.score??30)-best.score>=margin))) {
-          picked.push({...best,x:strip.left,y:strip.top-strip.width,width:strip.width,height:strip.width,reading});
+        // A blue tile cannot confirm a premium (crowned) variant.
+        const blue=b-r>55 && g-r>20;
+        // Bread shares the same loaf art at both qualities. On blue tiles
+        // use the ordinary item only when the loaf itself is a strong match.
+        const ordinary=blue && best?.entry.id==='4020067' && best.score<12
+          ? catalog.find(item=>item.type==='stock' && item.id==='4010053') : null;
+        const premiumMismatch=blue && best?.entry.id.startsWith('4020') && !ordinary;
+        if(!rare && !premiumMismatch && (detailed || (best && best.score<22 && (runner?.score??30)-best.score>=margin))) {
+          picked.push({...best,entry:ordinary||best.entry,x:strip.left,y:strip.top-strip.width,width:strip.width,height:strip.width,reading});
         } else {
           unknown.push({x:strip.left,y:strip.top-strip.width,width:strip.width,height:strip.width,reading,
             entry:{type:'stock'},manual:true});

@@ -12,15 +12,30 @@ export function inventorySlots({data,width,height}) {
     Math.abs(other.top-b.top)<=2 && Math.abs(Math.abs(other.left-b.left)/b.width-1.17)<.13));
   // The transfer window shows the backpack on the left and the home on the right.
   // A normal gutter in a single grid can also sit at the centre of a crop.
-  // Require a wider, uninterrupted gap and matching rows across the panels.
+  // The panels can scroll independently. In that case require repeated rows
+  // on both sides, a full-width grid on the right and a clear centre gutter.
+  function scrolled(b) {
+    const similar=slots.filter(a=>Math.abs(a.width-b.width)<=2);
+    const row=similar.filter(a=>Math.abs(a.top-b.top)<=2 && a.left>=width/2);
+    const left=similar.filter(a=>a.right<width/2);
+    const repeats=(a,list)=>list.some(c=>Math.abs(c.left-a.left)<3 &&
+      Math.abs(Math.abs(c.top-a.top)/b.width-1.47)<.12);
+    return b.left-width/2<.9*b.width && row.length>=5 && repeats(b,similar) &&
+      left.some(a=>a.left<1.6*b.width && repeats(a,left) &&
+        Math.abs(a.top-b.top)<b.width*.7);
+  }
   const split=slots.some(b=>b.left>=width/2 && b.left-width/2<1.6*b.width &&
-    slots.some(a=>a.right<width/2 && Math.abs(a.top-b.top)<=2 && Math.abs(a.width-b.width)<=2) &&
+    (slots.some(a=>a.right<width/2 && Math.abs(a.top-b.top)<=2 && Math.abs(a.width-b.width)<=2) || scrolled(b)) &&
     !slots.some(a=>Math.abs(a.width-b.width)<=2 && a.left<width/2+.24*b.width && a.right>width/2-.24*b.width));
   const start=split?width/2:0;
   const right=slots.filter(b=>b.left>=start);
   // Pale menu borders can join a strip to the background. Recover only cells
   // with an observed column, row and a light label above a coloured tile.
-  const anchors=right.slice(0,60);
+  // A highlighted label may merge with the border and start a few pixels
+  // early. Use the median strip width for reconstructing columns.
+  const widths=right.map(b=>b.width).sort((a,b)=>a-b);
+  const median=widths[Math.floor(widths.length/2)];
+  const anchors=right.filter(b=>Math.abs(b.width-median)<=2).slice(0,60);
   const rows=strips.filter(b=>b.left>=start);
   for(const b of anchors) {
     const above=anchors.find(a=>Math.abs(a.left-b.left)<3 &&
@@ -31,7 +46,7 @@ export function inventorySlots({data,width,height}) {
   }
   for(const col of anchors) for(const row of rows) {
     if(Math.abs(col.width-row.width)>3 ||
-      right.some(b=>Math.abs(b.left-col.left)<4 && Math.abs(b.top-row.top)<4)) continue;
+      right.some(b=>Math.abs(b.left-col.left)<col.width*.23 && Math.abs(b.top-row.top)<4)) continue;
     const top=row.top,left=col.left;
     let light=0,colour=0;
     for(let x=left+3;x<left+col.width-3;x++) {
@@ -41,6 +56,37 @@ export function inventorySlots({data,width,height}) {
     }
     if(light>(col.width-6)*.65 && colour>(col.width-6)*.4)
       right.push({...row,left,width:col.width,right:col.right});
+  }
+  // In a single row the selection outline can swallow the last label.
+  // Extrapolate just one column and require both a white strip with centred
+  // ink and a coloured tile. Never extrapolate between warehouse panels.
+  if(!split && anchors.length>=3 && anchors.every(a=>Math.abs(a.top-anchors[0].top)<=2)) {
+    const line=anchors.slice().sort((a,b)=>a.left-b.left);
+    const last=line.at(-1),first=line[0],step=(last.left-first.left)/(line.length-1);
+    const left=Math.round(last.left+step),top=last.top;
+    if(left+median<=width && Math.abs(step/median-1.17)<.1 &&
+       !right.some(b=>Math.abs(b.left-left)<median*.25)) {
+      let pale=0,ink=0,colour=0;
+      for(let x=left+2;x<left+median-2;x++) {
+        pale+=white[(top+1)*width+x];
+        const i=((top-4)*width+x)*4;
+        if(Math.max(data[i],data[i+1],data[i+2])-Math.min(data[i],data[i+1],data[i+2])>30) colour++;
+        if(Math.abs(x-left-median/2)<median*.2)
+          for(let y=top+2;y<top+last.height-1;y++)
+            if(data[4*(y*width+x)+1]<160) ink++;
+      }
+      if(pale>median*.7 && colour>median*.45 && ink>=3)
+        right.push({...last,left,width:median,right:left+median-1});
+    }
+  }
+  // A merged border shifts the centre of both the icon and the digits.
+  // Align only anomalous widths, using two agreeing rows in the same column.
+  for(const slot of right) {
+    if(Math.abs(slot.width-median)<=2) continue;
+    const peers=anchors.filter(a=>Math.abs(a.left-slot.left)<median*.23);
+    if(peers.length<2) continue;
+    const left=Math.round(peers.reduce((sum,a)=>sum+a.left,0)/peers.length);
+    Object.assign(slot,{left,width:median,right:left+median-1});
   }
   return {slots:right.sort((a,b)=>a.top-b.top||a.left-b.left),split};
 }
