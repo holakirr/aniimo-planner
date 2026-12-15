@@ -100,7 +100,7 @@ function snapshot(data,ctx,notes,keepDraft) {
 function fromScreen(data,ctx,plan,notes) {
   const pets=data.pets.map(({formId,level})=>{
     const f=ctx.forms.get(formId);
-    check(f && Number.isInteger(level) && level>0);
+    check(f && (level===null || (Number.isInteger(level) && level>0)));
     return {id:crypto.randomUUID(),formId,level,name:f.name,work:f.jobs,reserved:true,
       skills:Object.entries(f.jobs).map(([skill,n])=>skill+' '+n).join(', ')};
   });
@@ -136,6 +136,18 @@ function prepare(data,screen,ctx,raw,replace) {
   if (update.pets.length) {
     const added=merged.length-(collection?.length||0);
     summary.push('Коллекция · добавить '+added+', сверить по ID '+(update.pets.length-added)+'. Существующий резерв сохраняется.');
+    if(screen) {
+      const counts=new Map();
+      for(const p of update.pets) counts.set(p.formId,(counts.get(p.formId)||0)+1);
+      const previous=new Map();
+      for(const p of collection||[]) previous.set(p.formId,(previous.get(p.formId)||0)+1);
+      for(const [id,n] of counts) {
+        const form=ctx.forms.get(id);
+        summary.push(form.name+' · '+form.form+' — добавить '+n+'. Уже в коллекции — '+(previous.get(id)||0)+'.');
+      }
+      const unknown=update.pets.filter(p=>p.level===null).length;
+      if(unknown) summary.push('Без уровня — '+unknown+'. Уровень можно указать позже в «Анимо».');
+    }
     const absent=merged.filter(p=>p.missingFromSnapshot).length;
     if(absent && !screen) summary.push('В новом снимке нет части анимо ('+absent+'). Карточки останутся в коллекции вне подбора и состава базы.');
     next[0]=JSON.stringify(merged);
@@ -150,7 +162,7 @@ function prepare(data,screen,ctx,raw,replace) {
     next[1]=JSON.stringify({...progress,stock:{...progress?.stock,...update.stock}});
   }
   const people=new Map(merged.map(p=>[p.id,p]));
-  const plan=update.plan || (update.pets.length && base ? {...current,workers:base.workers} : null);
+  const plan=update.plan || (!screen && update.pets.length && base ? {...current,workers:base.workers} : null);
   if (plan) {
     const incumbents=new Set(plan.incumbents||[]);
     if (!screen && update.pets.length) {

@@ -1,3 +1,4 @@
+import {faceTemplates,groupPortraits,boxPortraits,inventorySlots,stripReading} from './inventory-grid.js';
 import {stockLabel} from './stock-count.js';
 const types = {pets:'Анимо', buildings:'Постройки', stock:'Ресурсы'};
 const asset = path => new URL(path, import.meta.url).href;
@@ -93,7 +94,7 @@ function describeTemplate(entry, source) {
   const average = [0,1,2].map(channel => sorted.reduce((sum, point) => sum + point.rgb[channel], 0) / sorted.length);
   const variation = sorted.reduce((sum, point) => sum + point.rgb.reduce((diff, channel, index) =>
     diff + Math.abs(channel - average[index]), 0), 0) / (sorted.length * 3);
-  return {entry, ratio:box.width / box.height, points:sorted, threshold:Math.min(15, variation * .66)};
+  return {entry,faces:entry.type==="pets"?faceTemplates(source):null, ratio:box.width / box.height, points:sorted, threshold:Math.min(15, variation * .66)};
 }
 
 function template(entry) {
@@ -170,6 +171,32 @@ function overlaps(a, b) {
   return intersection / Math.min(a.width * a.height, b.width * b.height) > .58;
 }
 
+function slotMatches(source,strip,references) {
+  const cx=strip.left+strip.width/2, cy=strip.top-strip.width/2;
+  const best=new Map();
+  for(const reference of references) {
+    if(reference.entry.type!=='stock') continue;
+    for(let size=Math.round(strip.width*.48);size<=strip.width;size++) {
+      const width=Math.round(size*Math.min(1,reference.ratio));
+      const height=Math.round(size*Math.min(1,1/reference.ratio));
+      const offsets=sampleOffsets(reference,width,height,source.width);
+      for(let x=Math.round(cx-width/2)-2;x<=cx-width/2+2;x++)
+        for(let y=Math.round(cy-height/2)-2;y<=cy-height/2+2;y++) {
+          if(x<0 || y<0 || x+width>source.width) continue;
+          let total=0;
+          for(const {offset,rgb} of offsets) {
+            total+=distance(source.data,4*(y*source.width+x)+offset,rgb);
+            if(total>30*offsets.length*3) break;
+          }
+          const score=total/(offsets.length*3);
+          const entry=reference.entry;
+          if(score<(best.get(entry.id)?.score??30)) best.set(entry.id,{entry,score});
+        }
+    }
+  }
+  return [...best.values()].sort((a,b)=>a.score-b.score);
+}
+
 async function recognize(file, catalog, category, valid, update) {
   const bitmap = await createImageBitmap(file);
   let source;
@@ -178,12 +205,32 @@ async function recognize(file, catalog, category, valid, update) {
     source = imageData(bitmap, Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
   } finally { bitmap.close(); }
 
+  const boxes=category==='buildings' ? [] : boxPortraits(source).slice(0,maxMatches);
+  if(boxes.length && category==="stock" && !inventorySlots(source).length) return {source,picked:[]};
   const entries = catalog.filter(entry => entry.image && (!category || entry.type === category));
   const references = [];
   for (let start = 0; start < entries.length; start += 24) {
     if (!valid()) return null;
     const batch = await Promise.all(entries.slice(start, start + 24).map(template));
     references.push(...batch.filter(Boolean).flat());
+  }
+  const slots=(!category || category==='stock') ? inventorySlots(source) : [];
+  if(slots.length) {
+    const original=await createImageBitmap(file);
+    try {
+      const picked=[];
+      for(const strip of slots.slice(0,maxMatches)) {
+        if(!valid()) return null;
+        const options=slotMatches(source,strip,references);
+        const reading=stripReading(original,source,strip);
+        const [best,second]=options;
+        if(best && best.score<22 && (second?.score??30)-best.score>=5) {
+          picked.push({...best,x:strip.left,y:strip.top-strip.width,width:strip.width,height:strip.width,reading});
+        }
+        await pause();
+      }
+      if(picked.length>=2) return {source,picked,unmatched:slots.length-picked.length};
+    } finally {original.close();}
   }
   const matches = [];
   const limit = Math.min(230, Math.round(Math.max(source.width, source.height) * .64));
@@ -217,6 +264,11 @@ async function recognize(file, catalog, category, valid, update) {
     if (!picked.some(other => overlaps(match, other))) picked.push(match);
   }
   picked.sort((a,b) => a.y - b.y || a.x - b.x);
+  if(boxes.length && (!category || category==='pets')) {
+    const groups=groupPortraits(source,boxes,references,picked);
+
+    return {source,picked:groups};
+  }
   const stock = picked.filter(match => match.entry.type === 'stock');
   if (stock.length && valid()) {
     update('Читаем количество ресурсов…');
@@ -306,13 +358,13 @@ export function renderRecognition(root, {onResult}) {
   form.append(toolbar, status, preview, review, add, submit);
   section.append(el('h2', 'Распознавание скриншотов'),
     el('p', 'До пяти снимков. Для склада выбери «Ресурсы». Оставь видимыми целые числа под значками. Повторы одного ресурса не суммируются. Снимки остаются в браузере.'),
-    el('p', 'Повторное добавление того же анимо без ID создаст вторую карточку.'), form);
+    el('p', 'Для коллекции выбери «Анимо» и открой бокс с видимыми портретами. Снимки без ID могут дать дубли. Проверь выбранные карточки перед сохранением.'), form);
   root.replaceChildren(section);
 
   function addRow(match, source, type, number, group = []) {
     const row = el('div', '', 'recognition-row');
     if (number) row.append(el('strong', 'Снимок ' + number));
-    if (match) row.append(screenshot(source, match));
+    if (match && !match.boxes) row.append(screenshot(source, match));
     if (group.length) {
       const evidence = el('div', '', 'recognition-evidence');
       for (const item of group) {
@@ -330,6 +382,55 @@ export function renderRecognition(root, {onResult}) {
     const fields = el('div', '', 'recognition-fields');
     const entry = () => catalog.find(item => item.type === chooser.value && item.id === choice.value);
     let inputs;
+    const selectedPets=[];
+    if (match?.boxes) {
+      chooser.disabled=true;
+      const portraits=el('div','','box-portraits');
+      const heading=el('strong');
+      const options=el('div','','box-options');
+      const selection=()=>{
+        const n=selectedPets.filter(input=>input.checked).length;
+        heading.textContent='Выбрано '+n+' из '+selectedPets.length+' · одна форма на группу';
+        choice.disabled=!n;
+        choice.required=Boolean(n);
+        for(const input of fields.querySelectorAll('input')) input.disabled=!n;
+      };
+      for(const [index,box] of match.boxes.entries()) {
+        const input=el('input');
+        input.type='checkbox';
+        input.checked=true;
+        input.setAttribute('aria-label','Включить анимо '+(index+1)+' в группу');
+        input.onchange=selection;
+        selectedPets.push(input);
+        const tile=el('label');
+        tile.append(screenshot(source,box),input);
+        portraits.append(tile);
+      }
+      for(const pet of match.suggestions) {
+        const pick=button('',()=>{
+          if(!selectedPets.some(input=>input.checked)) return;
+          choice.value=pet.id;
+          choice.dispatchEvent(new Event('input',{bubbles:true}));
+          drawFields();
+        });
+        const image=el('img');
+        image.src=asset(pet.image);
+        image.alt='';
+        pick.append(image,el('span',pet.name));
+        options.append(pick);
+      }
+      row.append(heading,portraits);
+      if(match.boxes.length>1) {
+        row.append(button('Разделить на карточки',()=>{
+          for(const [i,box] of match.boxes.entries()) if(selectedPets[i].checked) {
+            addRow({...match,boxes:[box],entry:entry()||{type:'pets'}},source,'pets',number);
+          }
+          remove.click();
+        }));
+      }
+      row.append(el('small','Похожие анимо. Выбери форму здесь или в списке.'),options);
+      selection();
+    }
     function drawFields() {
       const values = entry();
       fields.replaceChildren();
@@ -357,7 +458,11 @@ export function renderRecognition(root, {onResult}) {
       } else {
         const pet = chooser.value === 'pets';
         const [field, input] = numeric(pet ? 'Уровень' : 'Количество', pet ? 1 : 0);
-        if (!pet) {
+        if (pet) {
+          input.required=false;
+          input.placeholder='Не указан';
+          if(selectedPets.length>1) return;
+        } else {
           input.max = 999999999;
           if (group.length && values.id === match.entry.id) {
             const counts = new Set(group.map(item => item.match.reading.count));
@@ -392,13 +497,14 @@ export function renderRecognition(root, {onResult}) {
     chooser.onchange = () => choices();
     choice.onchange = drawFields;
     choices(match?.entry.id);
-    const record = {entry, values:() => Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, Number(input.value)]))};
+    const record = {entry, count:()=>selectedPets.length ? selectedPets.filter(i=>i.checked).length : 1, values:() => Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, key==='level' && input.value==='' ? null : Number(input.value)]))};
     const remove = button('Убрать', () => {
       rows.delete(record);
       row.remove();
       submit.disabled = !rows.size;
     });
-    row.append(label('Категория', chooser), label('Совпадение', choice), fields, remove);
+    if(!match?.boxes) row.append(label('Категория', chooser));
+    row.append(label(match?.boxes?'Форма анимо':'Совпадение', choice), fields, remove);
     review.append(row);
     rows.add(record);
     submit.disabled = false;
@@ -439,12 +545,13 @@ export function renderRecognition(root, {onResult}) {
         if (!result || !valid()) return;
         const full = canvas(result.source.width, result.source.height);
         full.getContext('2d').putImageData(result.source, 0, 0);
-        const title = 'Снимок ' + number + ' · совпадений ' + result.picked.length;
+        const found=result.picked.reduce((n,m)=>n+(m.boxes?.length??1),0);
+        const title = 'Снимок ' + number + ' · найдено ' + found;
         full.setAttribute('role', 'img');
         full.setAttribute('aria-label', title);
         previews.append(el('p', title), full);
         images.push({...result, number});
-        count += result.picked.length;
+        count += found;
       }
       if (count || !rows.size) {
         preview.replaceChildren(el('summary', 'Посмотреть снимки (' + images.length + ')'), previews);
@@ -474,12 +581,16 @@ export function renderRecognition(root, {onResult}) {
       }
       const uncertain = [...review.querySelectorAll('.recognition-uncertain')];
       review.prepend(...uncertain);
+      const unmatched=images.reduce((n,image)=>n+(image.unmatched||0),0);
+      const portraits=images.flatMap(image=>image.picked).reduce((n,m)=>n+(m.boxes?.length||0),0);
       const empty = images.filter(image => !image.picked.length).map(image => image.number);
-      update('Найдено совпадений: ' + count + '. Сверь значки и числа перед передачей.' +
+      update((portraits ? 'Портретов в боксе — '+portraits+'. Проверь группы и убери повторы. Боевая сила под портретом не определяет уровень.' :
+        'Найдено совпадений: ' + count + '. Сверь значки и числа перед передачей.') +
         (groups.size ? ' Ресурсов — ' + groups.size + '. Требуют ввода — ' + uncertain.length + '.' : '') +
+        (unmatched ? ' Проверь пропущенные ячейки на снимках — ' + unmatched + '.' : '') +
         (repeated ? ' Пропущено одинаковых файлов — ' + repeated + '.' : '') +
         (empty.length ? ' Без совпадений — ' + empty.join(', ') + '.' : '') +
-        (images.some(image => image.picked.length === maxMatches) ? ' Достигнут лимит в 60 значков на снимок. Выбери одну категорию или обрежь снимок.' : ''));
+        (images.some(image => image.picked.reduce((n,m)=>n+(m.boxes?.length??1),0) >= maxMatches) ? ' Достигнут лимит в 60 значков на снимок. Выбери одну категорию или обрежь снимок.' : ''));
     } catch {
       update('Не удалось прочитать снимок ' + current + '. Замени его и повтори распознавание.' + (rows.size ? ' Прежние строки сохранены.' : ''));
     } finally {
@@ -496,13 +607,14 @@ export function renderRecognition(root, {onResult}) {
     if (submit.disabled || !rows.size) return;
     const result = {pets:[], buildings:[], stock:{}};
     for (const row of rows) {
+      if(!row.count()) continue;
       const {id, type} = row.entry();
       const values = row.values();
       if (!Object.values(values).every(number => Math.abs(number) <= Number.MAX_SAFE_INTEGER / 4)) {
         status.textContent = 'Проверь слишком большое число в одной из строк.';
         return;
       }
-      if (type === 'pets') result.pets.push({formId:id, level:values.level});
+      if (type === 'pets') for(let i=0;i<row.count();i++) result.pets.push({formId:id, level:values.level??null});
       if (type === 'buildings') result.buildings.push({buildingId:id, ...values});
       if (type === 'stock') {
         if (Object.hasOwn(result.stock, id)) {
@@ -511,6 +623,10 @@ export function renderRecognition(root, {onResult}) {
         }
         result.stock[id] = values.quantity;
       }
+    }
+    if(!result.pets.length && !result.buildings.length && !Object.keys(result.stock).length) {
+      status.textContent='Выбери хотя бы одну карточку.';
+      return;
     }
     scan.disabled = add.disabled = submit.disabled = true;
     try {

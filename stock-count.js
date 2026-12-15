@@ -1,7 +1,7 @@
 // Local OCR for a single integer below a matched inventory icon.
 // Keep the original label visible even when the classifier abstains.
 let templates;
-function components(mask, w, h) {
+export function components(mask, w, h) {
   const seen = new Uint8Array(mask.length), boxes = [];
   for (let i=0; i<mask.length; i++) {
     if (!mask[i] || seen[i]) continue;
@@ -60,11 +60,27 @@ function classify(sample) {
   return {digit,score,margin:Math.min(...scores)-score};
 }
 
-export function readCount({data,width:w,height:h}) {
+// A closed lower or upper loop disambiguates narrow 6/9 glyphs from 5/3.
+function classifyStrip(mask,w,box) {
+  const sample=glyph(mask,w,box);
+  const digit=classify(sample);
+  const holes=components(sample.pixels.map(bit=>1-bit),12,18)
+    .filter(b=>b.left>0 && b.top>0 && b.right<11 && b.bottom<17 && b.width>=2 && b.height>=2);
+  if([0,6,9].includes(digit.digit)) {
+    if(holes.length!==1) return null;
+    const center=(holes[0].top+holes[0].bottom)/2;
+    if((digit.digit===6 && center<10) || (digit.digit===9 && center>7) ||
+        (digit.digit===0 && Math.abs(center-8.5)>2)) return null;
+    return digit.score<=.275 && digit.margin>.009 ? digit : null;
+  }
+  return digit.score<=(digit.digit===1 ? .23 : .21) && digit.margin>.055 ? digit : null;
+}
+
+export function readCount({data,width:w,height:h}, lightStrip=false) {
   const gray=new Uint8Array(w*h), candidates=new Map();
   for(let i=0;i<gray.length;i++) gray[i]=(data[i*4]*3+data[i*4+1]*6+data[i*4+2])/10;
-  for(const limit of [150,185,215,115,95,60]) {
-    const mask=gray.map(n=>Number(limit>128?n>limit:n<limit));
+  for(const limit of lightStrip ? [130,150,170,190] : [150,185,215,115,95,60]) {
+    const mask=gray.map(n=>Number(!lightStrip && limit>128?n>limit:n<limit));
     const boxes=components(mask,w,h).sort((a,b)=>a.left-b.left);
     const possible=boxes.filter(b=>b.height>=9 && b.height<h*.68 && b.width<=b.height && b.width>=b.height*.18);
     if(possible.length>25) continue;
@@ -81,8 +97,10 @@ export function readCount({data,width:w,height:h}) {
       // Reject punctuation, suffixes, truncated digits and joined characters.
       if(boxes.some(b=>!row.includes(b) && b.right>=first.left-anchor.height*.65 &&
         b.left<=last.right+anchor.height*.65 && b.bottom>=anchor.top && b.top<=anchor.bottom)) continue;
-      const digits=row.map(b=>classify(glyph(mask,w,b)));
-      if(digits.some(d=>d.score>.165 || d.margin<.024) || (digits.length>1 && !digits[0].digit)) continue;
+      if(lightStrip && (Math.abs(first.left+last.right+1-w)>w*.13 ||
+        row.some(b=>b.height<h*.32 || b.width>b.height*.9))) continue;
+      const digits=row.map(b=>lightStrip?classifyStrip(mask,w,b):classify(glyph(mask,w,b)));
+      if(digits.some(d=>!d || (!lightStrip && (d.score>.165 || d.margin<.024))) || (digits.length>1 && !digits[0].digit)) continue;
       const value=digits.map(d=>d.digit).join('');
       candidates.set(value,(candidates.get(value)||0)+1);
     }

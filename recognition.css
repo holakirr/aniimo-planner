@@ -27,3 +27,11 @@
 .recognition-label {display:block;width:144px;height:46px;object-fit:contain;border-radius:6px}
 .recognition-uncertain {border-color:#b17b27;background:#fff8e9}
 .recognition-fields small {max-width:12rem;font-weight:500;line-height:1.3}
+.box-portraits,.box-options {display:flex;flex-wrap:wrap;gap:.45rem;width:100%}
+.box-portraits label {position:relative;cursor:pointer}
+.box-portraits .recognition-crop {display:block;width:68px;height:80px}
+.box-portraits input[type=checkbox] {position:absolute;width:18px;height:18px;top:0;right:0;margin:0;accent-color:#13634d}
+.box-portraits label:has(:not(:checked)[type=checkbox]) canvas {opacity:.42}
+.box-options button {display:flex;align-items:center;gap:.4rem;flex:1 1 11rem;min-width:0;text-align:left;font-size:.81rem;padding:.45rem}
+.box-options button img {width:40px;height:40px;object-fit:contain;flex-shrink:0}
+.recognition-row:has(.box-options) > small {width:100%}
