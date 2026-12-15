@@ -12,33 +12,15 @@ export function inventorySlots({data,width,height}) {
     Math.abs(other.top-b.top)<=2 && Math.abs(Math.abs(other.left-b.left)/b.width-1.17)<.13));
   // The transfer window shows the backpack on the left and the home on the right.
   // A normal gutter in a single grid can also sit at the centre of a crop.
-  // The panels can scroll independently. In that case require repeated rows
-  // on both sides, a full-width grid on the right and a clear centre gutter.
-  function scrolled(b) {
-    const similar=slots.filter(a=>Math.abs(a.width-b.width)<=2);
-    const row=similar.filter(a=>Math.abs(a.top-b.top)<=2 && a.left>=width/2);
-    const left=similar.filter(a=>a.right<width/2);
-    const repeats=(a,list)=>list.some(c=>Math.abs(c.left-a.left)<3 &&
-      Math.abs(Math.abs(c.top-a.top)/b.width-1.47)<.12);
-    return b.left-width/2<.9*b.width && row.length>=5 && repeats(b,similar) &&
-      left.some(a=>a.left<1.6*b.width && repeats(a,left) &&
-        Math.abs(a.top-b.top)<b.width*.7);
-  }
-  // A nearly empty panel has no neighbouring label. Allow an isolated
-  // strip only when the opposite panel independently establishes a grid.
+  // Scrolling is independent. Require a clear centre gutter and a
+  // matching label size across the two panels. At least one panel must
+  // have adjacent cells, but the other can contain just one item.
   const paired=new Set(slots);
-  // Scrolling can put a lone item anywhere vertically. A near-centre
-  // column across a wide gutter from a left-aligned grid is sufficient
-  // when exactly one side has neighbours.
-  function isolated(a,b) {
-    if(paired.has(a)===paired.has(b) || b.left-width/2>=.9*b.width) return false;
-    return a.left<1.6*b.width && b.left-a.right>b.width*.5;
-  }
   const boundary=strips.find(b=>b.left>=width/2 && b.left-width/2<1.6*b.width &&
-    (strips.some(a=>a.right<width/2 && (paired.has(a)||paired.has(b)) &&
-      (Math.abs(a.top-b.top)<=2 || isolated(a,b)) && Math.abs(a.width-b.width)<=2 &&
-      Math.abs(a.height-b.height)<=2) || (paired.has(b) && scrolled(b))) &&
-    !strips.some(a=>Math.abs(a.width-b.width)<=2 && a.left<width/2+.24*b.width && a.right>width/2-.24*b.width));
+    strips.some(a=>a.right<width/2 && (paired.has(a)||paired.has(b)) &&
+      Math.abs(a.width-b.width)<=2 && Math.abs(a.height-b.height)<=2) &&
+    !strips.some(a=>Math.abs(a.width-b.width)<=2 &&
+      a.left<width/2+.24*b.width && a.right>width/2-.24*b.width));
   const split=Boolean(boundary);
   const start=split?width/2:0;
   const right=slots.filter(b=>b.left>=start);
