@@ -35,3 +35,7 @@
 .box-options button {display:flex;align-items:center;gap:.4rem;flex:1 1 11rem;min-width:0;text-align:left;font-size:.81rem;padding:.45rem}
 .box-options button img {width:40px;height:40px;object-fit:contain;flex-shrink:0}
 .recognition-row:has(.box-options) > small {width:100%}
+.stock-skipped summary {cursor:pointer;font-weight:650}
+.stock-fragments {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:.5rem;margin-top:.6rem}
+.stock-fragments button {display:grid;justify-items:center;gap:.2rem;min-width:0;padding:.4rem;font-size:.81rem}
+.stock-fragments .recognition-label {width:105px;height:32px}

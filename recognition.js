@@ -206,7 +206,8 @@ async function recognize(file, catalog, category, valid, update) {
   } finally { bitmap.close(); }
 
   const boxes=category==='buildings' ? [] : boxPortraits(source).slice(0,maxMatches);
-  if(boxes.length && category==="stock" && !inventorySlots(source).length) return {source,picked:[]};
+  const {slots,split}=(!category || category==='stock') ? inventorySlots(source) : {slots:[],split:false};
+  if(boxes.length && category==='stock' && !slots.length) return {source,picked:[]};
   const entries = catalog.filter(entry => entry.image && (!category || entry.type === category));
   const references = [];
   for (let start = 0; start < entries.length; start += 24) {
@@ -214,22 +215,24 @@ async function recognize(file, catalog, category, valid, update) {
     const batch = await Promise.all(entries.slice(start, start + 24).map(template));
     references.push(...batch.filter(Boolean).flat());
   }
-  const slots=(!category || category==='stock') ? inventorySlots(source) : [];
   if(slots.length) {
     const original=await createImageBitmap(file);
     try {
-      const picked=[];
+      const picked=[],unknown=[];
       for(const strip of slots.slice(0,maxMatches)) {
         if(!valid()) return null;
         const options=slotMatches(source,strip,references);
         const reading=stripReading(original,source,strip);
         const [best,second]=options;
-        if(best && best.score<22 && (second?.score??30)-best.score>=5) {
+        if(best && best.score<22 && (second?.score??30)-best.score>=6) {
           picked.push({...best,x:strip.left,y:strip.top-strip.width,width:strip.width,height:strip.width,reading});
+        } else {
+          unknown.push({x:strip.left,y:strip.top-strip.width,width:strip.width,height:strip.width,reading,
+            entry:{type:'stock'},manual:true});
         }
         await pause();
       }
-      if(picked.length>=2) return {source,picked,unmatched:slots.length-picked.length};
+      if(split || picked.length>=2) return {source,picked,split,unknown,unmatched:slots.length-picked.length};
     } finally {original.close();}
   }
   const matches = [];
@@ -348,6 +351,8 @@ export function renderRecognition(root, {onResult}) {
   const preview = el('details', '', 'recognition-preview');
   preview.hidden = true;
   const review = el('div', '', 'recognition-rows');
+  const skipped=el('details','','stock-skipped');
+  skipped.hidden=true;
   const add = button('Добавить строку', () => addRow(null, null, category.value || 'pets'));
   const scan = button('Распознать', run);
   const submit = el('button', 'Передать проверенные данные', 'primary');
@@ -355,7 +360,7 @@ export function renderRecognition(root, {onResult}) {
   submit.disabled = true;
   scan.disabled = add.disabled = true;
   toolbar.append(label('Скриншоты', file), label('Что искать', category), scan);
-  form.append(toolbar, status, preview, review, add, submit);
+  form.append(toolbar, status, preview, skipped, review, add, submit);
   section.append(el('h2', 'Распознавание скриншотов'),
     el('p', 'До пяти снимков. Для склада выбери «Ресурсы». Оставь видимыми целые числа под значками. Повторы одного ресурса не суммируются. Снимки остаются в браузере.'),
     el('p', 'Для коллекции выбери «Анимо» и открой бокс с видимыми портретами. Снимки без ID могут дать дубли. Проверь выбранные карточки перед сохранением.'), form);
@@ -464,7 +469,7 @@ export function renderRecognition(root, {onResult}) {
           if(selectedPets.length>1) return;
         } else {
           input.max = 999999999;
-          if (group.length && values.id === match.entry.id) {
+          if (group.length && (match.manual || values.id === match.entry.id)) {
             const counts = new Set(group.map(item => item.match.reading.count));
             const [value] = counts;
             if (counts.size === 1 && value !== null) {
@@ -501,6 +506,7 @@ export function renderRecognition(root, {onResult}) {
     const remove = button('Убрать', () => {
       rows.delete(record);
       row.remove();
+      if(match?.manual) match.trigger.disabled=false;
       submit.disabled = !rows.size;
     });
     if(!match?.boxes) row.append(label('Категория', chooser));
@@ -523,7 +529,7 @@ export function renderRecognition(root, {onResult}) {
     if (rows.size && !window.confirm('Заменить текущие строки распознавания?')) return;
     const id = ++request;
     const valid = () => id === request && section.isConnected;
-    review.inert = true;
+    skipped.inert = review.inert = true;
     scan.disabled = add.disabled = submit.disabled = file.disabled = category.disabled = true;
     const update = text => { if (valid()) status.textContent = text; };
     let current = 1;
@@ -553,12 +559,31 @@ export function renderRecognition(root, {onResult}) {
         images.push({...result, number});
         count += found;
       }
-      if (count || !rows.size) {
+      const unknown=images.flatMap(image=>(image.unknown||[]).map(match=>({match,number:image.number,source:image.source})));
+      if(count || unknown.length || !rows.size) {
+        skipped.hidden=!unknown.length;
+        skipped.open=false;
+        skipped.replaceChildren(el('summary','Указать предмет вручную ('+unknown.length+')'));
+        const grid=el('div','','stock-fragments');
+        for(const item of unknown) {
+          const {source,match,number}=item;
+          const choose=button('',()=>{
+            addRow(match,source,'stock',null,[item]);
+            choose.disabled=true;
+            review.lastElementChild.querySelectorAll('select')[1].focus();
+          });
+          match.trigger=choose;
+          const copy=match.reading.label.cloneNode(false);
+          copy.getContext('2d').drawImage(match.reading.label,0,0);
+          choose.append(screenshot(source,match),copy,el('span','Снимок '+number+' · выбрать'));
+          grid.append(choose);
+        }
+        skipped.append(grid);
         preview.replaceChildren(el('summary', 'Посмотреть снимки (' + images.length + ')'), previews);
         preview.hidden = false;
         preview.open = !count;
       }
-      if (!count) {
+      if (!count && !unknown.length) {
         update('Совпадений нет. Попробуй более крупные значки или добавь строки вручную.' +
           (rows.size ? ' Прежние строки сохранены.' : ''));
         return;
@@ -581,12 +606,14 @@ export function renderRecognition(root, {onResult}) {
       }
       const uncertain = [...review.querySelectorAll('.recognition-uncertain')];
       review.prepend(...uncertain);
+      const splitImages=images.filter(i=>i.split).map(i=>i.number);
       const unmatched=images.reduce((n,image)=>n+(image.unmatched||0),0);
       const portraits=images.flatMap(image=>image.picked).reduce((n,m)=>n+(m.boxes?.length||0),0);
       const empty = images.filter(image => !image.picked.length).map(image => image.number);
       update((portraits ? 'Портретов в боксе — '+portraits+'. Проверь группы и убери повторы. Боевая сила под портретом не определяет уровень.' :
         'Найдено совпадений: ' + count + '. Сверь значки и числа перед передачей.') +
         (groups.size ? ' Ресурсов — ' + groups.size + '. Требуют ввода — ' + uncertain.length + '.' : '') +
+        (splitImages.length ? ' Склад справа, рюкзак слева пропущен. Снимки — '+splitImages.join(', ')+'.' : '') +
         (unmatched ? ' Проверь пропущенные ячейки на снимках — ' + unmatched + '.' : '') +
         (repeated ? ' Пропущено одинаковых файлов — ' + repeated + '.' : '') +
         (empty.length ? ' Без совпадений — ' + empty.join(', ') + '.' : '') +
@@ -595,7 +622,7 @@ export function renderRecognition(root, {onResult}) {
       update('Не удалось прочитать снимок ' + current + '. Замени его и повтори распознавание.' + (rows.size ? ' Прежние строки сохранены.' : ''));
     } finally {
       if (valid()) {
-        review.inert = false;
+        skipped.inert = review.inert = false;
         scan.disabled = add.disabled = file.disabled = category.disabled = false;
         submit.disabled = !rows.size;
       }

@@ -7,9 +7,40 @@ export function inventorySlots({data,width,height}) {
     Number(Math.min(data[i*4],data[i*4+1],data[i*4+2])>=225));
   const strips=components(white,width,height).filter(b=>b.height>=6 && b.width>=20 &&
     b.width/b.height>3 && b.width/b.height<4.6 && b.top>=b.width);
-  return strips.filter(b=>strips.some(other=>other!==b &&
+  const slots=strips.filter(b=>strips.some(other=>other!==b &&
     Math.abs(other.width-b.width)<=2 && Math.abs(other.height-b.height)<=2 &&
     Math.abs(other.top-b.top)<=2 && Math.abs(Math.abs(other.left-b.left)/b.width-1.17)<.13));
+  // The transfer window shows the backpack on the left and the home on the right.
+  const right=slots.filter(b=>b.left>=width/2);
+  const split=right.some(b=>slots.some(a=>a.left+a.width<width/2 &&
+    Math.abs(a.top-b.top)<=2 && Math.abs(a.width-b.width)<=2)) &&
+    !slots.some(b=>b.left<width/2 && b.right>=width/2);
+  if(!split) return {slots,split};
+  // Pale menu borders can join a strip to the background. Recover only cells
+  // with an observed column, row and a light label above a coloured tile.
+  const anchors=right.slice(0,60);
+  const rows=strips.filter(b=>b.left>=width/2);
+  for(const b of anchors) {
+    const above=anchors.find(a=>Math.abs(a.left-b.left)<3 &&
+      Math.abs((b.top-a.top)/b.width-1.47)<.09);
+    if(!above) continue;
+    const top=b.top+(b.top-above.top);
+    if(top+b.height<height && !rows.some(r=>Math.abs(r.top-top)<4)) rows.push({...b,top});
+  }
+  for(const col of anchors) for(const row of rows) {
+    if(row.left<width/2 || Math.abs(col.width-row.width)>2 ||
+      right.some(b=>Math.abs(b.left-col.left)<4 && Math.abs(b.top-row.top)<4)) continue;
+    const top=row.top,left=col.left;
+    let light=0,colour=0;
+    for(let x=left+3;x<left+col.width-3;x++) {
+      light+=white[(top+1)*width+x];
+      const i=((top-4)*width+x)*4;
+      if(Math.max(data[i],data[i+1],data[i+2])-Math.min(data[i],data[i+1],data[i+2])>30) colour++;
+    }
+    if(light>(col.width-6)*.65 && colour>(col.width-6)*.4)
+      right.push({...row,left,width:col.width,right:col.right});
+  }
+  return {slots:right.sort((a,b)=>a.top-b.top||a.left-b.left),split};
 }
 
 export function stripReading(bitmap,source,strip) {

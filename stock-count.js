@@ -66,6 +66,7 @@ function classifyStrip(mask,w,box) {
   const digit=classify(sample);
   const holes=components(sample.pixels.map(bit=>1-bit),12,18)
     .filter(b=>b.left>0 && b.top>0 && b.right<11 && b.bottom<17 && b.width>=2 && b.height>=2);
+  if(digit.digit===8 && holes.length===2 && holes[0].bottom<holes[1].top && digit.score<.23) return digit;
   if([0,6,9].includes(digit.digit)) {
     if(holes.length!==1) return null;
     const center=(holes[0].top+holes[0].bottom)/2;
@@ -79,7 +80,7 @@ function classifyStrip(mask,w,box) {
 export function readCount({data,width:w,height:h}, lightStrip=false) {
   const gray=new Uint8Array(w*h), candidates=new Map();
   for(let i=0;i<gray.length;i++) gray[i]=(data[i*4]*3+data[i*4+1]*6+data[i*4+2])/10;
-  for(const limit of lightStrip ? [130,150,170,190] : [150,185,215,115,95,60]) {
+  for(const limit of lightStrip ? [130,145,160,175,190] : [150,185,215,115,95,60]) {
     const mask=gray.map(n=>Number(!lightStrip && limit>128?n>limit:n<limit));
     const boxes=components(mask,w,h).sort((a,b)=>a.left-b.left);
     const possible=boxes.filter(b=>b.height>=9 && b.height<h*.68 && b.width<=b.height && b.width>=b.height*.18);
