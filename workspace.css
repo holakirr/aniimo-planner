@@ -39,7 +39,7 @@ body:is([data-view=base],[data-view=roster],[data-view=progression]) #page-descr
 .layer-picker[open] .map-layers{order:10;width:100%;padding:.4rem 0;background:none}
 .layer-picker summary:before,.more-filters summary:before{content:'';width:14px;height:12px;background:linear-gradient(currentColor,currentColor) center top/100% 2px,linear-gradient(currentColor,currentColor) center/70% 2px,linear-gradient(currentColor,currentColor) center bottom/38% 2px;background-repeat:no-repeat}
 .bp-map{background-color:#d6eac0;background-image:linear-gradient(90deg,#2c71412b 1px,transparent 1px),linear-gradient(#2c71412b 1px,transparent 1px),linear-gradient(90deg,#23633f16 1px,transparent 1px),linear-gradient(#23633f16 1px,transparent 1px),radial-gradient(ellipse at 85% 12%,#f7edb4,transparent 65%),radial-gradient(ellipse at 10% 100%,#94d4bc,transparent 73%)}
-button.bp-marker:not([aria-pressed=true],.bp-invalid,.flow-source,.flow-consumer,.zone-warning){background:#fffadd80;border-color:#264c3747;border-radius:15%;box-shadow:0 2px 3px #264c371f}
+button.bp-marker:not([aria-pressed=true],.bp-invalid,.flow-source,.flow-consumer,.zone-warning,[style*="--coverage"]){background:#fffadd80;border-color:#264c3747;border-radius:15%;box-shadow:0 2px 3px #264c371f}
 .bp-marker img{filter:drop-shadow(0 2px 1px #46350035)}
 .bp-map-label{pointer-events:none}
 .pg-controls{background:var(--cream)}
@@ -78,7 +78,7 @@ button.bp-marker:not([aria-pressed=true],.bp-invalid,.flow-source,.flow-consumer
  .bp-bar .bp-field{margin:0}
  .bp-bar .primary{order:-1;flex:0 1 auto;margin:0 0 0 auto}
  .bp-bar .bp-level{order:-2}
- 
+
  .bp-bar .bp-field span{display:none}
  .bp-bar button,.bp-bar .bp-report{font-size:.81rem;min-height:42px;padding:.4rem .5rem}
  .bp-bar .bp-report{flex:1}
@@ -130,3 +130,15 @@ button.bp-marker:not([aria-pressed=true],.bp-invalid,.flow-source,.flow-consumer
  .bp-bar button,.bp-bar .bp-report{padding:.32rem .25rem}
  .bp-level .bp-field{width:100%}
 }
+.bp-shortcuts svg{display:block;width:20px;height:20px;margin:auto;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.roster .pet-actions button{padding-inline:.46rem;font-size:.79rem}
+.roster .pet-actions{align-items:center;gap:.32rem}
+.roster .pet-actions button.pet-evolve{color:#5d3984;background:#f6f1ff;border-color:#dbcced}
+@media(max-width:350px){.roster .pet-actions button{font-size:.77rem;padding-inline:.38rem}}
+.roster .pair-dialog{width:min(720px,96vw);padding:clamp(.65rem,2vw,1.3rem)}
+.pair-dialog>button{float:right}
+.pair-dialog h2{font-size:1.2rem;margin:.5rem 0 1rem}
+.pair-dialog .roster-table{table-layout:fixed;font-size:.88rem}
+.pair-dialog .roster-table th{min-width:0}
+.pair-dialog .roster-table th img{max-width:100%;height:auto;aspect-ratio:1}
+.pair-dialog .roster-comparison-note{font-size:.84rem;clear:both}

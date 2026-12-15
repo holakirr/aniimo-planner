@@ -341,12 +341,12 @@ export async function renderRoster(root) {
       if (effects.length) facts.append(h('p', effects.join(' / '), 'muted'));
     }
     const actions = h('div', undefined, 'pet-actions');
-    actions.append(btn(owned ? 'Изменить' : 'В коллекцию', () => edit(form, owned)), comparisonButton(owned ? 'p:'+owned.id : 'f:'+form.id));
+    actions.append(btn(owned ? 'Изменить' : 'Добавить', () => edit(form, owned)), comparisonButton(owned ? 'p:'+owned.id : 'f:'+form.id));
     const evolves=branches?.paths[branches.forms[form.id]||form.id]?.length;
     if(evolves && !owned?.missingFromSnapshot)actions.append(btn('Эволюция',()=>{
       changeTab('Эволюция',owned?owned.id:{formId:form.id});
       mounted.scrollIntoView({block:'start'});
-    }));
+    },'pet-evolve'));
     if (owned) actions.append(btn('Удалить', async () => {
       const pins = assignment(owned.id);
       if (!window.confirm('Удалить '+owned.name+' (№'+owned.id+') из локальной коллекции?' + assignmentWarning(pins))) return;
@@ -366,9 +366,9 @@ export async function renderRoster(root) {
     return node;
   }
 
-  function comparison() {
+  function comparison(target=results, keys=compare) {
     const current = records();
-    const entries = compare.map(key => {
+    const entries = keys.map(key => {
       const owned = key.startsWith('p:') ? current.find(x => x.id === key.slice(2)) : null;
       const form = byId.get(owned?.formId ?? (key.startsWith('f:') ? key.slice(2) : ''));
       return form && {key, form, owned};
@@ -380,7 +380,9 @@ export async function renderRoster(root) {
     const table = h('table', undefined, 'roster-table');
     const headings = table.createTHead().insertRow(); headings.append(h('th','Параметр'));
     for (const {key, form, owned} of entries) {
-      const th = h('th'); th.append(portrait(form),h('strong',owned?.name ?? form.name),h('small',form.form),comparisonButton(key)); headings.append(th);
+      const th = h('th'); th.append(portrait(form),h('strong',owned?.name ?? form.name),h('small',form.form));
+      if(target===results)th.append(comparisonButton(key));
+      headings.append(th);
     }
     const body = table.createTBody();
     function line(label, producer) {
@@ -427,7 +429,7 @@ export async function renderRoster(root) {
     const stats = new Set(entries.flatMap(x=>Object.keys(x.form.stats)));
     for (const stat of stats) line(stat+' (баз.)',x=>x.form.stats[stat]);
     wrap.append(table);
-    results.append(h('p', 'Для каждой работы отмечен самый высокий навык среди доступных анимо. Если своих кандидатов нет, сравниваются формы из каталога. В строке постройки при равном навыке выигрывает подходящий талант.', 'muted roster-comparison-note'), wrap);
+    target.append(h('p', 'Для каждой работы отмечен самый высокий навык среди доступных анимо. Если своих кандидатов нет, сравниваются формы из каталога. В строке постройки при равном навыке выигрывает подходящий талант.', 'muted roster-comparison-note'), wrap);
   }
 
   function list() {
@@ -499,6 +501,19 @@ export async function renderRoster(root) {
       else view.renderSelection(host,pets,byId,plan,id=>{
         changeTab('Эволюция',id);
         tabs.querySelector('[aria-pressed=true]')?.focus();
+      },(id,other)=>{
+        if(JSON.stringify(records())!==JSON.stringify(pets)){
+          draw();
+          status.textContent='Коллекция изменилась. Проверь рекомендации ещё раз.';
+          return;
+        }
+        const dialog=h('dialog',undefined,'roster-dialog pair-dialog');
+        dialog.setAttribute('aria-label','Сравнение двух анимо');
+        dialog.append(btn('Закрыть',()=>dialog.close()),h('h2','Сравнение двух анимо'));
+        comparison(dialog,['p:'+id,'p:'+other]);
+        dialog.onclose=()=>dialog.remove();
+        mounted.append(dialog);
+        dialog.showModal();
       });
     }).catch(()=>{
       host.replaceChildren(h('p',evolution?'Не удалось загрузить справочник эволюций.':'Не удалось открыть подбор.'),btn('Повторить',draw));

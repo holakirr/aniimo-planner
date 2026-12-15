@@ -368,7 +368,7 @@ export async function renderSync(root) {
     file,action('Выбрать файл JSON',()=>file.click(),true));
   const help=el('details'),guide=el('a','Открыть журнал GameVault');
   guide.href='https://aniimo.gamevault.in/en/progress/';guide.target='_blank';guide.rel='noopener noreferrer';
-  help.append(el('summary','Где взять файл?'),el('p','В «Плане базы» нажми «Скачать схему». В GameVault выбери My Journal → Export backup или Layouts → Export JSON.'),guide);
+  help.append(el('summary','Где взять файл?'),el('p','В «Плане базы» выбери «Файлы → Скачать схему». В GameVault выбери My Journal → Export backup или Layouts → Export JSON.'),guide);
   upload.append(help);
   const codes=panel('Код схемы'),code=el('textarea');
   code.rows=2;code.maxLength=maxCodeLength;code.placeholder='ANIIMO1.…';

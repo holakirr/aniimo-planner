@@ -265,13 +265,18 @@ export function openOptimizer(plan,context,commit){
   window.addEventListener('hashchange',close,{once:true});
   dialog.onclose=()=>{window.removeEventListener('hashchange',close);dialog.remove();};
   dialog.showModal();
-  let proposal,ctx,stamp;
+  let proposal,ctx,stamp,ready=false,loadError='';
   const progressKey='aniimo.companion.progression.v1';
   const version=()=>JSON.stringify([getOwnedAniimo(),localStorage.getItem(progressKey)]);
   function reset(){
     proposal=null;save.hidden=true;run.hidden=false;
     productLabel.hidden=goal.value!=='product';
     parameters.hidden=['grid','storage'].includes(goal.value);
+    run.disabled=!plan.items.length || (!parameters.hidden && !ready);
+    if(run.disabled){
+      results.textContent=loadError||'Загружаем справочники…';
+      return;
+    }
     if(parameters.hidden){
       results.replaceChildren(node('p',goal.value==='grid'?'Проверим нагрузку сети и покажем, где добавить столбы.':'Покажем, куда передвинуть склады, чтобы сократить расстояние до производств.'));
       return;
@@ -282,13 +287,13 @@ export function openOptimizer(plan,context,commit){
   goal.onchange=product.onchange=speed.oninput=delivery.oninput=reset;
   function fail(text){results.replaceChildren(node('p',text));save.hidden=true;run.hidden=false;}
   async function prepare(){
-    if(!plan.items.length){fail('Добавь постройки или выбери расстановку по RV.');return;}
+    if(!plan.items.length){loadError='Добавь постройки или выбери шаблон RV.';reset();return;}
     results.textContent='Загружаем справочники…';
     try{
       const owned=getOwnedAniimo(),demo=!owned.length;
       stamp=version();
       const [progress,jobs,candidates]=await Promise.all([
-        fetch(new URL('./progression.json',import.meta.url)).then(r=>r.json()),getJobs(),demo?getCatalogCandidates():getBaseCandidates()
+        fetch(new URL('./progression.json',import.meta.url)).then(r=>{if(!r.ok)throw Error();return r.json();}),getJobs(),demo?getCatalogCandidates():getBaseCandidates()
       ]);
       let stock={};
       try{stock=JSON.parse(localStorage.getItem(progressKey))?.stock||{};}catch{}
@@ -298,8 +303,8 @@ export function openOptimizer(plan,context,commit){
         .sort((a,b)=>a[1].name.localeCompare(b[1].name,'ru'));
       for(const [id,p] of products)product.add(new Option(p.name,id));
       goal.querySelector('[value=product]').disabled=!products.length;
-      run.disabled=false;reset();
-    }catch{fail('Не удалось прочитать справочники или хранилище браузера. Проверь доступ и открой расчёт заново.');}
+      ready=true;reset();
+    }catch{loadError='Не удалось загрузить данные для этой цели. Проверь соединение и открой расчёт заново.';reset();}
   }
   async function calculate(){
     if(goal.disabled||!dialog.open)return;

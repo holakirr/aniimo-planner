@@ -125,7 +125,7 @@ function identity(p) {
   return p.name + ' · ур. ' + (p.level ?? '?');
 }
 
-function card(row, stat, showEvolution) {
+function card(row, stat, showEvolution, comparePair) {
   const {pet, form, reasons, better, total} = row;
   const item = element('article', null, 'selection-card');
   const top = element('header');
@@ -173,6 +173,13 @@ function card(row, stat, showEvolution) {
     calculate.onclick = () => showEvolution(pet.id);
     item.append(calculate);
   }
+  const other=better?.pet||row.runner?.pet;
+  if(other && comparePair && other.id!==pet.id){
+    const button=element('button','Сравнить с №'+other.id);
+    button.type='button';
+    button.onclick=()=>comparePair(pet.id,other.id);
+    item.append(button);
+  }
   const detail = element('details');
   detail.append(element('summary', 'Параметры и таланты'),
     element('p', 'Номер в коллекции · ' + pet.id),
@@ -184,7 +191,7 @@ function card(row, stat, showEvolution) {
   return item;
 }
 
-export function renderSelection(host, pets, catalog, plan, showEvolution) {
+export function renderSelection(host, pets, catalog, plan, showEvolution, comparePair) {
   host.classList.add('aniimo-selection');
   const tools = element('div', null, 'selection-tools');
   const query = element('input');
@@ -232,7 +239,7 @@ export function renderSelection(host, pets, catalog, plan, showEvolution) {
     if (!term && mode!=='keep' && !rows.some(r=>r.complete)) {
       note.textContent='Для подробного отбора загрузи снимок с характером, талантами и шестью индивидуальными параметрами. Сейчас можно сравнить заполненные параметры.';
     }
-    list.replaceChildren(...filtered.slice(0, limit).map(row => card(row, Number(sort.value), showEvolution)));
+    list.replaceChildren(...filtered.slice(0, limit).map(row => card(row, Number(sort.value), showEvolution, comparePair)));
     if (!filtered.length) list.append(element('p', term ? 'По запросу ничего не найдено.' : 'Подходящих анимо нет.'));
     more.hidden = limit >= filtered.length;
   }

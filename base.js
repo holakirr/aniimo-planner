@@ -167,10 +167,18 @@ export async function renderBase(root,{facilityId}={}) {
   }
   function message(msg) {note.textContent=msg;}
   const past=[],future=[];
-  const undo=button('↶',()=>restore(past,future));
-  const redo=button('↷',()=>restore(future,past));
+  const undo=button('',()=>restore(past,future));
+  const redo=button('',()=>restore(future,past));
   for(const [control,label] of [[undo,'Отменить правку'],[redo,'Повторить правку']]){
     control.title=label;control.setAttribute('aria-label',label);
+    const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    icon.setAttribute('viewBox','0 0 24 24');
+    icon.setAttribute('aria-hidden','true');
+    const path=document.createElementNS(icon.namespaceURI,'path');
+    path.setAttribute('d','M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2');
+    if(control===redo)path.setAttribute('transform','translate(24 0) scale(-1 1)');
+    icon.append(path);
+    control.replaceChildren(icon);
   }
   const shortcuts=el('div','bp-shortcuts');
   const jump=(target)=>{
