@@ -332,6 +332,10 @@ export async function renderRoster(root) {
           return null;
         }
         const latest = current[index];
+        if (latest.formId !== existing.formId) {
+          status.textContent = 'Форма анимо изменилась в другой вкладке. Открой карточку заново.';
+          return null;
+        }
         if (reserving && !assignmentUnchanged(existing.id, pins)) return null;
         const merged = {...latest};
         const fields = ['name', 'level', 'reserved', 'talents', 'personality', 'rarityLabel','look'];
