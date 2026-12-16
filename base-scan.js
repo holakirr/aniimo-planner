@@ -24,20 +24,21 @@ function field(row,title,input) {
 function copies(image,{x,y,w,h},bounds) {
   const {data,width}=image.getContext('2d').getImageData(0,0,image.width,image.height);
   const samples=[];
-  let sum=0,squares=0;
+  const sums=[0,0,0];
+  let squares=0;
   for(let j=0;j<10;j++)for(let i=0;i<10;i++) {
     const offset=4*(Math.floor((j+.5)*h/10)*width+Math.floor((i+.5)*w/10));
     const index=4*(y*width+x)+offset;
     for(let c=0;c<3;c++) {
       const value=data[index+c];
       samples.push([offset+c,value]);
-      sum+=value;
+      sums[c]+=value;
       squares+=value*value;
     }
   }
-  const variance=squares/samples.length-(sum/samples.length)**2;
-  if(variance<225)return [];
-  const limit=Math.min(900,variance*.55)*samples.length;
+  const variance=squares-sums.reduce((sum,v)=>sum+v*v/100,0);
+  if(variance<225*samples.length)return null;
+  const limit=1600*samples.length;
   const step=Math.max(1,Math.floor(Math.min(w,h)/18));
   const candidates=[];
   for(let b=bounds.y;b<=bounds.y+bounds.h-h;b+=step) {
@@ -50,8 +51,21 @@ function copies(image,{x,y,w,h},bounds) {
         cost+=(data[start+sample[0]]-sample[1])**2;
         if(cost>limit)break;
       }
-      if(cost<=limit)candidates.push({x:a,y:b,cost});
-      if(candidates.length>5000)return [];
+      if(cost<=limit) {
+        const totals=[0,0,0];
+        let squared=0,product=0;
+        for(let k=0;k<samples.length;k++) {
+          const [offset,reference]=samples[k];
+          const value=data[start+offset];
+          totals[k%3]+=value;
+          squared+=value*value;
+          product+=value*reference;
+        }
+        const spread=squared-totals.reduce((sum,v)=>sum+v*v/100,0);
+        const covariance=product-totals.reduce((sum,v,c)=>sum+v*sums[c]/100,0);
+        if(spread>variance*.5 && covariance>.60*Math.sqrt(variance*spread))candidates.push({x:a,y:b,cost});
+      }
+      if(candidates.length>5000)return null;
     }
   }
   const result=[];
@@ -164,16 +178,23 @@ export function renderBaseScan(root,{buildings},onResult) {
       const sample={...corner,w,h};
       const found=copies(image,sample,{x:0,y:0,w:canvas.width,h:canvas.height});
       corner=null;
+      if(!found) {
+        status.textContent='Выбери более чёткий образец. Нажми на его левый верхний угол.';
+        draw();
+        return;
+      }
       sampling=false;
       for(const point of [sample,...found]) {
         const mark={x:point.x+w/2,y:point.y+h/2,w,h};
         if(rows.some(r=>r.mark && Math.abs(r.mark.x-mark.x)<w/2 && Math.abs(r.mark.y-mark.y)<h/2))continue;
         append('','',choices.value,mark);
       }
-      approval.hidden=preview.hidden=add.hidden=false;
+      approval.hidden=preview.hidden=false;
+      validate();
       status.textContent='Похожих фрагментов помимо образца найдено '+found.length+'. Проверь рамки, убери лишние и укажи координаты вручную.';
       return;
     }
+    if(!area && full.disabled)return;
     if(area) {
       if(!add.hidden && x>=area.x && y>=area.y && x<=area.x+area.w && y<=area.y+area.h)
         append(snap((x-area.x)*80/area.w-40),snap((y-area.y)*60/area.h-30));
