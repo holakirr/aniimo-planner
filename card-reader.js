@@ -152,7 +152,7 @@ export function cardReader(dialog,form,forms,fields) {
     const job=new AbortController();
     current=job;
     choose.disabled=true;
-    status.textContent='Читаем на устройстве. При первом запуске загрузятся языковые файлы и модуль распознавания (около 12 МБ).';
+    status.textContent='Распознаём на устройстве. Первая загрузка займёт около 12 МБ. Для перепроверки английских подписей может понадобиться ещё 15,4 МБ.';
     try {
       const {stats,matches,talents,rarity,textRead,look,preview}=await readCard(image,job.signal,forms);
       if(!panel.isConnected)return;

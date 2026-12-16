@@ -17,7 +17,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
   files.hidden=true;
   const choose=element('button','Выбрать скриншоты');
   choose.onclick=()=>files.click();
-  const progress=element('p','Выбери до 50 снимков с характеристиками или обликом и подписью внизу. Снимки останутся на устройстве. При первом запуске загрузится около 12 МБ для распознавания.');
+  const progress=element('p','Выбери до 50 снимков с характеристиками или обликом и подписью внизу. Снимки останутся на устройстве. Первая загрузка займёт около 12 МБ. Для перепроверки английских подписей может понадобиться ещё 15,4 МБ.');
   progress.setAttribute('role','status');
   const rows=element('div');
   const summary=element('p');
