@@ -1,3 +1,5 @@
+import {preparePortraits} from './portrait-atlas.js';
+import {models} from './ocr-models.js';
 import {chooseInstance} from './card-identity.js';
 import {videoOption} from './video-option.js';
 import {readCard,addTalents,previewLook} from './card-reader.js';
@@ -17,8 +19,8 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
   files.accept='image/png,image/jpeg,image/webp';
   files.hidden=true;
   const choose=element('button','Выбрать скриншоты');
-  choose.onclick=()=>files.click();
-  const progress=element('p','Выбери до 50 снимков с характеристиками или обликом и подписью внизу. Снимки останутся на устройстве. Первая загрузка займёт около 12 МБ. Для перепроверки английских подписей может понадобиться ещё 15,4 МБ.');
+  choose.onclick=()=>{files.click();if(!navigator.connection?.saveData)models();};
+  const progress=element('p','Выбери до 50 снимков с характеристиками или обликом и подписью внизу. Снимки останутся на устройстве. Модели и движок займут около 4,8 МБ, в старых браузерах до 12 МБ. Для перепроверки английских подписей может понадобиться ещё 15,4 МБ.');
   progress.setAttribute('role','status');
   const rows=element('div');
   const summary=element('p');
@@ -174,10 +176,15 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
     // display and conflict resolution in the original file order.
     const parallel=navigator.hardwareConcurrency>=4 && (navigator.deviceMemory??4)>=4
       && list.every(image=>image.size<=4*1024*1024);
+    const width=parallel && navigator.hardwareConcurrency>=8 && navigator.deviceMemory>=8
+      && list.every(image=>image.size<=512*1024)?4:parallel?2:1;
+    if(width===4 && list.length>=3 && !navigator.connection?.saveData){
+      models().then(pack=>{if(pack && !job.signal.aborted)preparePortraits('card');});
+    }
     const forms=[...byId.values()];
     for(let i=0;i<list.length;){
       if(!dialog.open || !dialog.isConnected)return;
-      const batch=list.slice(i,i+(parallel?2:1));
+      const batch=list.slice(i,i+width);
       progress.textContent='Читаем снимки. Готово '+i+' из '+list.length;
       const results=await Promise.allSettled(batch.map(image=>{
         if(image.size>20*1024*1024 || !files.accept.split(',').includes(image.type))return null;

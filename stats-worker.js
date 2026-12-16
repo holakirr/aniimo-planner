@@ -1,13 +1,25 @@
 // One dedicated worker per card. No screenshot or OCR result leaves the device.
-importScripts('./assets/ocr/tesseract-core-lstm.wasm.js');
+let pack,hasLoader=false;
+try {
+  importScripts('./assets/ocr/loader.js');
+  hasLoader=true;
+} catch { /* Original bundle below also works without the compact loader. */ }
 let frames;
 self.onmessage=async({data})=>{
   try {
     const retry=Array.isArray(data.retry);
-    if(!retry)frames=data;
+    if(!retry){
+      frames=data.frames;
+      pack=hasLoader?data.pack:null;
+      if(!pack)importScripts('./assets/ocr/tesseract-core-lstm.wasm.js');
+    }
     const languages=retry?['eng-best']:['eng','rus'];
-    const core=await TesseractCore();
+    const core=await TesseractCore(pack?{wasmBinary:pack.wasm}:{});
     await Promise.all(languages.map(async lang=>{
+      if(pack?.[lang]){
+        core.FS.writeFile('/'+lang+'.traineddata',pack[lang]);
+        return;
+      }
       const response=await fetch('./assets/ocr/'+lang+'.traineddata');
       if(!response.ok) throw Error();
       core.FS.writeFile('/'+lang+'.traineddata',new Uint8Array(await response.arrayBuffer()));

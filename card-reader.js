@@ -1,3 +1,4 @@
+import {models} from './ocr-models.js';
 import {readFormLabel} from './card-form.js';
 import {identifyCard} from './card-identity.js';
 import {scanStats} from './stats-scan.js';
@@ -154,7 +155,7 @@ export function cardReader(dialog,form,forms,fields) {
   file.hidden=true;
   const choose=node('button','Прочитать скриншот карточки');
   choose.type='button';
-  choose.onclick=()=>file.click();
+  choose.onclick=()=>{file.click();if(!navigator.connection?.saveData)models();};
   const status=node('p','Сними весь экран. Для талантов открой характер, для параметров — врождённый потенциал, для окраса — метку облика, для портрета — просмотр с подписью внизу.');
   status.setAttribute('role','status');
   const review=node('div','');
@@ -173,7 +174,7 @@ export function cardReader(dialog,form,forms,fields) {
     const job=new AbortController();
     current=job;
     choose.disabled=true;
-    status.textContent='Распознаём на устройстве. Первая загрузка займёт около 12 МБ. Для перепроверки английских подписей может понадобиться ещё 15,4 МБ.';
+    status.textContent='Распознаём на устройстве. Модели и движок займут около 4,8 МБ, в старых браузерах до 12 МБ. Для перепроверки английских подписей может понадобиться ещё 15,4 МБ.';
     try {
       const {stats,matches,talents,rarity,textRead,look,preview}=await readCard(image,job.signal,forms);
       if(!panel.isConnected)return;

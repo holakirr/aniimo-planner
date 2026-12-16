@@ -1,3 +1,4 @@
+import {models} from './ocr-models.js';
 function frame(bitmap,rect,mode,invert=false,nameOnly=false) {
   const [x,y,w,h]=rect;
   const canvas=document.createElement('canvas');
@@ -157,6 +158,7 @@ function personalityBands(bitmap) {
 
 export async function cardText(file,signal,review) {
   const bitmap=await createImageBitmap(file);
+  const ready=models();
   let frames,bands,extraTitle=false;
   try {
     const {width:w,height:h}=bitmap;
@@ -177,7 +179,7 @@ export async function cardText(file,signal,review) {
     } else frames.push(null,await frame(bitmap,[0,0,w,h],6,true),await frame(bitmap,[0,0,w,h],11));
   } finally {bitmap.close();}
   if(signal.aborted) throw Error();
-  const worker=new Worker(new URL('./stats-worker.js',import.meta.url));
+  const worker=new Worker(new URL('./stats-worker.js?v=2',import.meta.url));
   let timer,stop,first;
   try {
     return await new Promise((resolve,reject)=>{
@@ -201,7 +203,9 @@ export async function cardText(file,signal,review) {
         timer=setTimeout(fallback,12000);
         worker.postMessage({retry});
       };
-      worker.postMessage(frames,frames.filter(Boolean).map(f=>f.bytes));
+      ready.then(pack=>{
+        if(!signal.aborted)worker.postMessage({frames,pack},frames.filter(Boolean).map(f=>f.bytes));
+      }).catch(stop);
     });
   } finally {
     worker.terminate();

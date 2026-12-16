@@ -15,13 +15,17 @@ async function load(key){
   return buffer.byteLength===length?buffer:null;
 }
 
+export function preparePortraits(key){
+  if(!pending.has(key))pending.set(key,load(key).catch(()=>null));
+  return pending.get(key);
+}
+
 // Card and grid canvases use different scaling settings. Never substitute
 // one for the other. A missing or stale file falls back to original images.
 export async function atlasPixels(entry,mode='box'){
   if(entry.image!=='assets/pets/'+entry.id+'.webp' || !Object.hasOwn(layout,entry.id))return null;
   const key=mode==='card'?'card':'box';
-  if(!pending.has(key))pending.set(key,load(key).catch(()=>null));
-  const buffer=await pending.get(key);
+  const buffer=await preparePortraits(key);
   if(!buffer)return null;
   const [offset,w,h,index]=layout[entry.id];
   if(mode==='card')return {width:80,height:80,data:new Uint8ClampedArray(buffer,index*25600,25600)};
