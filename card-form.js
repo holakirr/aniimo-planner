@@ -1,3 +1,4 @@
+import {atlasPixels} from './portrait-atlas.js';
 import {selectedSlot,portraitSamples,portraitRank} from './portrait-match.js';
 
 // These are form captions, not the appearance modifiers on the line below.
@@ -37,11 +38,13 @@ export function readFormLabel(text){
 }
 
 const templates=new Map();
-async function reference(entry){
+async function reference(entry,useAtlas){
   // Only public catalog assets, never a path from imported user data.
   if(!/^\d+$/.test(entry.id) || entry.image!=='assets/pets/'+entry.id+'.webp')return null;
   if(!templates.has(entry.id)){
     const loading=(async()=>{
+      const pixels=useAtlas?await atlasPixels(entry,'card'):null;
+      if(pixels)return portraitSamples(pixels);
       const img=new Image();
       img.src=new URL(entry.image,import.meta.url).href;
       await img.decode();
@@ -66,7 +69,7 @@ export async function activePortrait(image,options){
   const source=ctx.getImageData(0,0,w,h);
   const slot=selectedSlot(source);
   if(!slot)return null;
-  const refs=await Promise.all(options.map(reference));
+  const refs=await Promise.all(options.map(entry=>reference(entry,options.length>12)));
   if(refs.some(r=>!r))return null;
   const [best,second]=portraitRank(source,slot,refs);
   if(!second || best.score>28 || second.score-best.score<6)return null;

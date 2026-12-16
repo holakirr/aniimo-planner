@@ -170,30 +170,47 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
     clear();
     scanning=choose.disabled=video.inert=true;
     update();
-    for(const [i,image] of list.entries()){
+    // Limit peak memory for large captures and low-memory devices. Keep
+    // display and conflict resolution in the original file order.
+    const parallel=navigator.hardwareConcurrency>=4 && (navigator.deviceMemory??4)>=4
+      && list.every(image=>image.size<=4*1024*1024);
+    const forms=[...byId.values()];
+    for(let i=0;i<list.length;){
       if(!dialog.open || !dialog.isConnected)return;
-      progress.textContent='Читаем снимок '+(i+1)+' из '+list.length;
-      const row=element('section','','card-reader');
-      row.append(element('strong',image.name));
-      rows.append(row);
-      if(image.size>20*1024*1024 || !files.accept.split(',').includes(image.type)){
-        row.append(element('p','Подойдут PNG, JPEG или WebP до 20 МБ.'));
-        continue;
+      const batch=list.slice(i,i+(parallel?2:1));
+      progress.textContent='Читаем снимки. Готово '+i+' из '+list.length;
+      const results=await Promise.allSettled(batch.map(image=>{
+        if(image.size>20*1024*1024 || !files.accept.split(',').includes(image.type))return null;
+        return readCard(image,job.signal,forms);
+      }));
+      if(!dialog.open || !dialog.isConnected)return;
+      for(const result of results){
+        const image=list[i++];
+        const row=element('section','','card-reader');
+        row.append(element('strong',image.name));
+        rows.append(row);
+        if(result.status==='rejected'){
+          row.append(element('p','Не удалось прочитать снимок.'));
+          continue;
+        }
+        if(!result.value){
+          row.append(element('p','Подойдут PNG, JPEG или WebP до 20 МБ.'));
+          continue;
+        }
+        try {
+          const data=result.value;
+          const preview=element('details');
+          const img=element('img');
+          img.alt=image.name;
+          img.style.width='100%';
+          img.loading='lazy';
+          img.src=URL.createObjectURL(image);
+          urls.push(img.src);
+          preview.append(element('summary','Сверить со снимком'),img);
+          row.append(preview);
+          review(row,data);
+        }catch{row.append(element('p','Не удалось прочитать снимок.'));}
       }
-      try {
-        const data=await readCard(image,job.signal,[...byId.values()]);
-        if(!dialog.open || !dialog.isConnected)return;
-        const preview=element('details');
-        const img=element('img');
-        img.alt=image.name;
-        img.style.width='100%';
-        img.loading='lazy';
-        img.src=URL.createObjectURL(image);
-        urls.push(img.src);
-        preview.append(element('summary','Сверить со снимком'),img);
-        row.append(preview);
-        review(row,data);
-      }catch{row.append(element('p','Не удалось прочитать снимок.'));}
     }
     progress.textContent='Проверено снимков · '+list.length+'. Сверь экземпляры и отметь нужные поля. Замены нужно отметить вручную.';
     scanning=choose.disabled=video.inert=false;

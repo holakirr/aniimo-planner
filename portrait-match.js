@@ -17,23 +17,36 @@ export function portraitSamples(image) {
   for(const dx of [.5,.52,.54]) for(const dy of [.425,.445])
     refs.push(patch(image,image.width*dx,image.height*dy,image.width*.49));
   for(const dx of [.53,.55]) for(const dy of [.52,.54]) refs.push(patch(image,image.width*dx,image.height*dy,image.width*.407));
-  return refs;
+  return refs.map(prepare);
 }
 
 // A menu dims the whole grid. Estimate a common channel gain, keeping
 // differences in colour between forms, and discount transparent pixels.
-function error(sample,ref) {
-  let n=0,cross=0,energy=0;
-  for(let i=0;i<ref.length;i++) if(ref[i]>=0) {
-    cross+=sample[i]*ref[i];
-    energy+=ref[i]*ref[i];
+// Each catalogue patch is compared against hundreds of slots. Its
+// transparency mask and energy are constant for the entire scan.
+function prepare(ref){
+  let n=0,energy=0;
+  for(let i=0;i<ref.length;i++)if(ref[i]>=0){
     n++;
+    energy+=ref[i]*ref[i];
   }
-  if(n<ref.length*.53 || !energy) return Infinity;
+  return {ref,n,energy};
+}
+
+function error(sample,{ref,n,energy}){
+  if(n<ref.length*.53 || !energy)return Infinity;
+  let cross=0,sum=0;
+  if(n===ref.length){
+    for(let i=0;i<n;i++)cross+=sample[i]*ref[i];
+  }else{
+    for(let i=0;i<ref.length;i++)if(ref[i]>=0)cross+=sample[i]*ref[i];
+  }
   const gain=Math.max(.56,Math.min(1.18,cross/energy));
-  let sum=0;
-  for(let i=0;i<ref.length;i++) if(ref[i]>=0)
-    sum+=Math.min(90,Math.abs(sample[i]-ref[i]*gain));
+  if(n===ref.length){
+    for(let i=0;i<n;i++)sum+=Math.min(90,Math.abs(sample[i]-ref[i]*gain));
+  }else{
+    for(let i=0;i<ref.length;i++)if(ref[i]>=0)sum+=Math.min(90,Math.abs(sample[i]-ref[i]*gain));
+  }
   return sum/n/gain + (1-n/ref.length)*10;
 }
 
@@ -251,7 +264,7 @@ export function portraitRank(source,slot,references){
 const boxPoses=new Map([
   ['1036100','cb8ca5db4ca3ec4db4ec6ecaeeeb95a83db5db4ec4db4ec5dc6ddb863973c94dc5dc5ec4db3db4dc8976ba7b95db6ec7db6b83db8ec8a87ba8db6ed9edbedbdb8632dc9a97652dc8db8753dbadb8ca7db7bbaca8edaedbedaedbedbec9db4addba9ba8edcedcedcdc9cb7edb9eedccedcedcedcdb9ec9eeccee'], // Helion
   ['1037100','edcedccbba99eddeddfededcdcadccedceddeddedcfedeedcbb898edceedeedeededcedcbaacbb999eddeedeededdedcdccbaaaaa888567fededd345234766baa999eddcccedcbab9cc9aadcccbbcbba9acccdbbdccedcedccbba9a778cbb9cccbbccbcbbcbba9aa9aeddfee9ddfeedccdcccbbfeefeefeeded']  // Lunara
-].map(([id,grid])=>[id,Int16Array.from(grid,c=>parseInt(c,16)*17)]));
+].map(([id,grid])=>[id,prepare(Int16Array.from(grid,c=>parseInt(c,16)*17))]));
 
 function rankSamples(samples,references){
   return references.filter(r=>r.portraits).map(({entry,portraits})=>{

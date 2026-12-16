@@ -1,3 +1,4 @@
+import {atlasPixels} from './portrait-atlas.js';
 import {boxCrop,boxFrame,markOverlap} from './box-overlap.js';
 import {materialSamples,additionalMatches} from './inventory-match.js';
 import {inBox,portraitSamples,regularBox} from './portrait-match.js';
@@ -55,17 +56,20 @@ function bounds({data, width, height}) {
 }
 
 async function makeTemplate(entry) {
-  const image = new Image();
-  image.src = asset(entry.image);
-  await image.decode();
-  const scale = 80 / Math.max(image.naturalWidth, image.naturalHeight);
-  const width = Math.max(1, Math.round(image.naturalWidth * scale));
-  const height = Math.max(1, Math.round(image.naturalHeight * scale));
-  const pixels=imageData(image,width,height);
+  let pixels=entry.type==='pets'?await atlasPixels(entry):null;
+  let image;
+  if(!pixels){
+    image=new Image();
+    image.src=asset(entry.image);
+    await image.decode();
+    const scale=80/Math.max(image.naturalWidth,image.naturalHeight);
+    pixels=imageData(image,Math.max(1,Math.round(image.naturalWidth*scale)),Math.max(1,Math.round(image.naturalHeight*scale)));
+  }
+  const {width,height}=pixels;
   const original = describeTemplate(entry,pixels);
   if(original && entry.type==='pets') original.portraits=portraitSamples(pixels);
   const square = Math.abs(Math.log(width / height)) > .065
-    ? describeTemplate(entry, imageData(image, 80, 80)) : null;
+    ? describeTemplate(entry, image?imageData(image,80,80):await atlasPixels(entry,'square')) : null;
   return [original, square].filter(Boolean);
 }
 
@@ -106,6 +110,22 @@ function describeTemplate(entry, source) {
 function template(entry) {
   if (!templates.has(entry.image)) templates.set(entry.image, makeTemplate(entry).catch(() => null));
   return templates.get(entry.image);
+}
+
+// The review shows up to four suggestions per row. Reuse the already
+// decoded box pixels instead of fetching the original portraits again.
+const thumbnails=new Map();
+async function thumbnail(entry){
+  if(!thumbnails.has(entry.image)){
+    thumbnails.set(entry.image,atlasPixels(entry).then(pixels=>{
+      if(!pixels)return asset(entry.image);
+      const {width,height,data}=pixels;
+      const tile=canvas(width,height);
+      tile.getContext('2d').putImageData(new ImageData(data,width,height),0,0);
+      return tile.toDataURL();
+    }).catch(()=>asset(entry.image)));
+  }
+  return thumbnails.get(entry.image);
 }
 
 function distance(data, offset, rgb) {
@@ -502,7 +522,7 @@ export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
           drawFields();
         });
         const image=el('img');
-        image.src=asset(pet.image);
+        thumbnail(pet).then(src=>{image.src=src;});
         image.alt='';
         pick.append(image,el('span',pet.name));
         options.append(pick);
