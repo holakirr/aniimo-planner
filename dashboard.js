@@ -1,6 +1,7 @@
 import {autoReserve,formCatalog,releaseTemporary} from './auto-reserve.js';
 import {getBasePlan} from './base.js';
-import {getJobs} from './staffing.js';
+import {canWorkAtBase,workRank,carrying} from './roster-recommendations.js';
+import {getJobs,eligibleWorkers} from './staffing.js';
 import {limits} from './crew.js';
 import {analyzeCrew} from './analytics-crew.js';
 import {readState,catalogRecipes} from './progression.js';
@@ -24,7 +25,7 @@ function section(title){
   return box;
 }
 
-function baseStatus(plan,pets,jobs,buildings){
+function baseStatus(plan,crew,buildings){
   const box=section(plan.example?'Добавь свою базу':'База · RV '+plan.rv);
   if(plan.example){
     box.append(el('p','Сейчас на карте пример. Загрузи скриншоты или расставь постройки вручную.'),
@@ -36,7 +37,6 @@ function baseStatus(plan,pets,jobs,buildings){
   if(!active.length) box.append(el('p','Выбери рецепт на карте, чтобы проверить состав для производства.'),link('base','Настроить производство'));
   else if(!plan.workers.length) box.append(el('p','В плане нет работников для выбранных рецептов.'));
   else {
-    const crew=analyzeCrew(plan,{owned:pets,jobs,buildings});
     for(const item of active.filter(i=>crew.blocked.has(i.instanceId)).slice(0,3)){
       const skills=crew.pendingSkills.get(item.instanceId).map(([skill,min])=>skill+' от '+min);
       box.append(link('base?facility='+encodeURIComponent(item.instanceId),
@@ -148,16 +148,75 @@ function temporaryChoice(root,pets,plan,snapshot){
   return details;
 }
 
-function fighters(root,pets,plan,snapshot){
-  const box=section('Боевой резерв');
+function petLink(p){
+  const label=[p.name,p.boxOrigin,'№'+p.id].filter(Boolean).join(' · ');
+  return formCatalog.has(p.formId)?link('roster?card='+encodeURIComponent(p.id),label):el('b',label);
+}
+
+function priorities(box,pets,plan,picks,crew,buildings){
+  const busy=new Set([...plan.workers,...(plan.incumbents||[]),...Object.values(plan.pins||{})]);
+  const free=pets.filter(p=>!busy.has(p.id) && !p.missingFromSnapshot && !p.protectionUnknown &&
+    formCatalog.has(p.formId) && (!p.location || ['box','team'].includes(p.location)));
+  const fighters=free.filter(p=>picks.has(p.id) && (!p.unavailable || p.location==='team') &&
+    Number.isInteger(p.level) && p.level>0).sort((a,b)=>a.level-b.level);
+  const team=fighters.filter(p=>p.battleTeam || p.location==='team');
+  const group=team.length>1 && team[0].level<team.at(-1).level?team:fighters;
+  const first=group[0], top=group.at(-1);
+  if(first && first.level<top.level){
+    const row=el('p');
+    row.append(el('b','Подтянуть уровень · '),petLink(first),
+      ' · ур. '+first.level+'. В '+(group===team?'отряде':'боевом резерве')+' есть анимо '+top.level+'-го уровня.');
+    if(first.individualComplete!==true || first.talentsComplete!==true)row.append(' Сначала проверь таланты и параметры.');
+    box.append(row);
+  }else if(first){
+    const row=el('p');
+    row.append(el('b','Оценить для развития · '),petLink(first),
+      ' · ур. '+first.level+'. '+(team.includes(first)?'Уже в отряде.':'Лидер роли по известным данным.')+' Проверь таланты и параметры.');
+    box.append(row);
+  }
+
+  if(plan.workers.length>=limits[plan.rv-1])return;
+  const candidates=free.filter(p=>typeof p.name==='string' && typeof p.id==='string' && !picks.has(p.id) && canWorkAtBase(p) && !p.temporaryReserve &&
+    !p.protectedReasons?.length && p.baseEligible!==false);
+  if(!candidates.length)return;
+  const needs=new Map();
+  if(!plan.example){
+    for(const [id,skills] of crew.pendingSkills){
+      if(plan.workers.length && !crew.blocked.has(id))continue;
+      const item=plan.items.find(i=>i.instanceId===id);
+      for(const [skill,min] of skills){
+        if(!needs.has(skill) || needs.get(skill)[0]>min)needs.set(skill,[min,buildings.get(item.buildingId)?.name]);
+      }
+    }
+  }
+  if(!needs.has(carrying) && (!crew.carriers || plan.example))needs.set(carrying,[1,'Доставка ресурсов']);
+  if(plan.example || !plan.items.some(i=>i.recipeId)){
+    for(const p of candidates)for(const skill of Object.keys(p.work||{})){
+      if(!needs.has(skill))needs.set(skill,[1,'']);
+    }
+  }
+  for(const [skill,[min,station]] of needs){
+    const [worker]=eligibleWorkers(candidates,skill,min);
+    if(!worker)continue;
+    const row=el('p');
+    row.append(el('b','На базу · '),petLink(worker),
+      ' · '+[station,skill+' '+workRank(worker,skill)].filter(Boolean).join(' · '));
+    box.append(row);
+    break;
+  }
+}
+
+function fighters(root,pets,plan,snapshot,crew,buildings){
+  const box=section('Бой и работа на базе');
   box.classList.add('dash-reserve');
   if(!formCatalog.size){
     box.append(el('p','Не удалось загрузить справочник анимо. Защита сохранена. Обнови страницу, чтобы повторить подбор.'));
     return box;
   }
   const picks=autoReserve(pets,plan);
+  priorities(box,pets,plan,picks,crew,buildings);
   if(picks.size){
-    box.append(el('p','Подбор работников пропускает отряд и лидеров каждой роли. Сначала сравниваем уровень, затем таланты и параметры. Действующие работники остаются на базе.'));
+    box.append(el('h3','Боевой резерв'),el('p','Подбор работников пропускает отряд и лидеров каждой роли. Сначала сравниваем уровень, затем таланты и параметры. Действующие работники остаются на базе.'));
     const grid=el('div','','dash-picks');
     const byId=new Map(pets.map(p=>[p.id,p]));
     for(const [id,reason] of picks){
@@ -168,10 +227,10 @@ function fighters(root,pets,plan,snapshot){
         img.src=new URL(form.image,import.meta.url).href;
         row.append(img);
       }
-      row.append(el('b',p.name),el('small','№'+id),el('p',reason));
+      row.append(petLink(p),el('p',reason));
       grid.append(row);
     }
-    box.append(el('p','Для отряда возьми по одному анимо на урон, пробитие и лечение. На четвёртое место выбери поддержку или энергию.'),grid,
+    box.append(grid,
       link('roster?battle=1','Подобрать отряд под противника'));
   }else box.append(el('p',pets.length?'Нет свободных анимо с известной боевой ролью.':'Загрузи бокс, чтобы сравнить бойцов по ролям.'));
   const choice=temporaryChoice(root,pets,plan,snapshot);
@@ -194,7 +253,9 @@ export async function renderDashboard(root,notice=''){
   const page=el('div','','dashboard'), bar=el('div','','dash-actions');
   bar.append(el('b','В коллекции · '+pets.length),link('plan','Загрузить бокс и склад'),link('scan','Распознать карту'));
   if(notice)bar.prepend(el('span',notice));
-  page.append(bar,baseStatus(plan,pets,jobs,new Map(catalog.buildings.map(b=>[b.id,b]))),
-    nextGoal(plan,data,state),fighters(root,pets,plan,snapshot));
+  const buildings=new Map(catalog.buildings.map(b=>[b.id,b]));
+  const crew=analyzeCrew(plan,{owned:pets,jobs,buildings});
+  page.append(bar,baseStatus(plan,crew,buildings),
+    nextGoal(plan,data,state),fighters(root,pets,plan,snapshot,crew,buildings));
   root.replaceChildren(page);
 }

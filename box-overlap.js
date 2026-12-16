@@ -35,6 +35,13 @@ function difference(a,b,badge) {
   return total/n;
 }
 
+// Only follow matches already accepted by the matcher. A possible repeat
+// left checked for review still represents a separate animal.
+function firstAppearance(box) {
+  while(box.repeat && box.previous) box=box.previous;
+  return box;
+}
+
 export function markOverlap(previous,frame) {
   const candidates=[];
   for(const old of previous) {
@@ -62,7 +69,8 @@ export function markOverlap(previous,frame) {
       b.box.previous=a.box;
       // Even a long run of the same form may represent distinct pets.
       b.box.repeat=strong && badge<7 && !candidates.some(other=>other!==pairs && other.length>=pairs.length &&
-        other.some(p=>p.b===b));
+        other.some(p=>p.b===b && (p.badge>=7 ||
+          firstAppearance(p.a.box)!==firstAppearance(a.box))));
     }
   }
   return frame.filter(p=>p.box.previous).length;

@@ -20,6 +20,49 @@ function field(row,title,input) {
   return input;
 }
 
+// Search a fixed-size patch only. Similarity here is visual evidence, not a building ID.
+function copies(image,{x,y,w,h},bounds) {
+  const {data,width}=image.getContext('2d').getImageData(0,0,image.width,image.height);
+  const samples=[];
+  let sum=0,squares=0;
+  for(let j=0;j<10;j++)for(let i=0;i<10;i++) {
+    const offset=4*(Math.floor((j+.5)*h/10)*width+Math.floor((i+.5)*w/10));
+    const index=4*(y*width+x)+offset;
+    for(let c=0;c<3;c++) {
+      const value=data[index+c];
+      samples.push([offset+c,value]);
+      sum+=value;
+      squares+=value*value;
+    }
+  }
+  const variance=squares/samples.length-(sum/samples.length)**2;
+  if(variance<225)return [];
+  const limit=Math.min(900,variance*.55)*samples.length;
+  const step=Math.max(1,Math.floor(Math.min(w,h)/18));
+  const candidates=[];
+  for(let b=bounds.y;b<=bounds.y+bounds.h-h;b+=step) {
+    for(let a=bounds.x;a<=bounds.x+bounds.w-w;a+=step) {
+      if(Math.abs(a-x)<w && Math.abs(b-y)<h)continue;
+      const start=4*(b*width+a);
+      let cost=0;
+      for(let k=0;k<samples.length;k++) {
+        const sample=samples[k];
+        cost+=(data[start+sample[0]]-sample[1])**2;
+        if(cost>limit)break;
+      }
+      if(cost<=limit)candidates.push({x:a,y:b,cost});
+      if(candidates.length>5000)return [];
+    }
+  }
+  const result=[];
+  for(const candidate of candidates.sort((a,b)=>a.cost-b.cost)) {
+    if(!result.some(p=>Math.abs(p.x-candidate.x)<w && Math.abs(p.y-candidate.y)<h))
+      result.push(candidate);
+    if(result.length>=30)break;
+  }
+  return result;
+}
+
 export function renderBaseScan(root,{buildings},onResult) {
   const panel=node('section'),file=node('input'),status=node('p'),canvas=node('canvas');
   const controls=node('div'),list=node('div'),approval=node('label'),check=node('input');
@@ -42,16 +85,25 @@ export function renderBaseScan(root,{buildings},onResult) {
     try {onResult({pets:[],stock:{},buildings:result});}
     catch(error){status.textContent=error.message;}
   });
-  controls.append(reset,full);
-  field(controls,'Пропущенная постройка',choices);
+  const repeat=button('Найти похожие по образцу',()=>{
+    corner=null;
+    sampling=true;
+    full.disabled=true;
+    choices.parentNode.hidden=false;
+    invalidate();
+    draw();
+    status.textContent='Выбери тип постройки и нажми на левый верхний угол образца. Для поиска подойдут одинаковые объекты одного размера.';
+  });
+  controls.append(reset,full,repeat);
+  field(controls,'Тип постройки',choices);
   controls.append(add);
   panel.append(node('h3','Расстановка по снимку карты'),
-    node('p','Выбери снимок всей карты сверху, без наклона и поворота. По значкам определим постройки и примерные координаты. Уровень и поворот укажи вручную. Сохранённые постройки останутся на месте.'));
+    node('p','Выбери снимок всей карты сверху, без наклона и поворота. По значкам определим постройки и примерные координаты. Уровень и поворот укажи вручную. Для фрагмента базы или вида под углом выбери поиск по образцу и введи координаты вручную. Сохранённые постройки останутся на месте.'));
   field(panel,'Снимок карты',file);
   panel.append(status,canvas,controls,list,approval,preview);
   root.replaceChildren(panel);
 
-  let version=0,image,corner,area,rows=[];
+  let version=0,image,corner,area,sampling,rows=[];
   function invalidate() {
     check.checked=false;
     preview.disabled=true;
@@ -65,7 +117,7 @@ export function renderBaseScan(root,{buildings},onResult) {
     list.replaceChildren();
     controls.hidden=canvas.hidden=!image;
     approval.hidden=preview.hidden=choices.parentNode.hidden=add.hidden=true;
-    full.disabled=false;
+    sampling=repeat.disabled=full.disabled=false;
     status.textContent=image?'Нажми на левый верхний угол карты (X −40, Z −30).':'';
     if(image)draw();
   }
@@ -97,6 +149,31 @@ export function renderBaseScan(root,{buildings},onResult) {
     const rect=canvas.getBoundingClientRect();
     const x=Math.round((event.clientX-rect.left)*canvas.width/rect.width);
     const y=Math.round((event.clientY-rect.top)*canvas.height/rect.height);
+    if(sampling) {
+      if(!corner) {
+        corner={x,y};
+        draw();
+        status.textContent='Нажми на правый нижний угол образца.';
+        return;
+      }
+      const w=x-corner.x,h=y-corner.y;
+      if(w<10 || h<10) {
+        status.textContent='Образец слишком мал. Укажи правый нижний угол или начни поиск заново.';
+        return;
+      }
+      const sample={...corner,w,h};
+      const found=copies(image,sample,{x:0,y:0,w:canvas.width,h:canvas.height});
+      corner=null;
+      sampling=false;
+      for(const point of [sample,...found]) {
+        const mark={x:point.x+w/2,y:point.y+h/2,w,h};
+        if(rows.some(r=>r.mark && Math.abs(r.mark.x-mark.x)<w/2 && Math.abs(r.mark.y-mark.y)<h/2))continue;
+        append('','',choices.value,mark);
+      }
+      approval.hidden=preview.hidden=add.hidden=false;
+      status.textContent='Похожих фрагментов помимо образца найдено '+found.length+'. Проверь рамки, убери лишние и укажи координаты вручную.';
+      return;
+    }
     if(area) {
       if(!add.hidden && x>=area.x && y>=area.y && x<=area.x+area.w && y<=area.y+area.h)
         append(snap((x-area.x)*80/area.w-40),snap((y-area.y)*60/area.h-30));
@@ -111,8 +188,13 @@ export function renderBaseScan(root,{buildings},onResult) {
       status.textContent='Область слишком мала. Укажи правый нижний угол или выбери углы заново.';
       return;
     }
+    if(Math.abs(w/h*3/4-1)>.05) {
+      status.textContent='У карты 80 × 60 соотношение сторон 4:3. Проверь углы или выбери поиск по образцу без расчёта координат.';
+      return;
+    }
     const token=++version;
     full.disabled=true;
+    repeat.disabled=true;
     area={x,y,w,h};
     draw();
     const valid=()=>token===version && panel.isConnected;
@@ -136,7 +218,7 @@ export function renderBaseScan(root,{buildings},onResult) {
     approval.hidden=preview.hidden=choices.parentNode.hidden=add.hidden=false;
     validate();
   }
-  function append(x,z,id=choices.value) {
+  function append(x,z,id=choices.value,mark=null) {
     const row=node('div'),number=node('strong'),kind=choices.cloneNode(true),level=node('select'),turn=node('select'),note=node('small');
     kind.value=id;
     row.append(number);
@@ -157,7 +239,7 @@ export function renderBaseScan(root,{buildings},onResult) {
       input.value=value;
       return input;
     }
-    const item={row,kind,number,level,turn,note,x:coordinate('X',x),z:coordinate('Z',z)};
+    const item={mark,row,kind,number,level,turn,note,x:coordinate('X',x),z:coordinate('Z',z)};
     row.append(button('Убрать',()=>{
       rows.splice(rows.indexOf(item),1);
       row.remove();
@@ -180,7 +262,8 @@ export function renderBaseScan(root,{buildings},onResult) {
       const spec=building.levels.find(l=>l.level===level);
       const [w,h]=rotation%180?[spec.h,spec.w]:[spec.w,spec.h];
       const item={buildingId,level,x,z,rotation,instanceId:Symbol()};
-      const issue=![x,z].every(v=>Number.isFinite(v)&&Number.isInteger(4*v))?'Введи координаты с шагом 0,25.':
+      const issue=entry.mark && !Number.isFinite(x+z)?'Укажи X и Z вручную.':
+        ![x,z].every(v=>Number.isFinite(v)&&Number.isInteger(4*v))?'Введи координаты с шагом 0,25.':
         spec.rv>plan.rv?'Нужен RV '+spec.rv+'.':
         items.filter(i=>i.buildingId===buildingId).length>=building.limits[plan.rv-1]?'Достигнут лимит на RV '+plan.rv+'.':
         positionIssue(item,items,buildings);
@@ -194,7 +277,7 @@ export function renderBaseScan(root,{buildings},onResult) {
         result.push({buildingId,level,x,z,rotation});
       }
     });
-    preview.disabled=errors || !rows.length || !check.checked;
+    preview.disabled=sampling || errors || !rows.length || !check.checked;
     draw();
     return result;
   }
@@ -205,14 +288,22 @@ export function renderBaseScan(root,{buildings},onResult) {
     context.lineWidth=Math.max(2,canvas.width/600);
     if(!area) {
       if(corner)context.strokeRect(corner.x-5,corner.y-5,10,10);
-      return;
-    }
-    const sx=area.w/80,sy=area.h/60;
-    context.strokeRect(area.x,area.y,area.w,area.h);
+    } else context.strokeRect(area.x,area.y,area.w,area.h);
+    const sx=area?.w/80,sy=area?.h/60;
     context.font='bold '+Math.max(14,canvas.width/48)+'px sans-serif';
     context.textAlign='center';
     context.textBaseline='middle';
-    rows.forEach(({box:{x,z,w,h,issue}},i)=>{
+    rows.forEach(({mark,box:{x,z,w,h,issue}},i)=>{
+      if(mark) {
+        context.strokeStyle='#ffda65';
+        context.strokeRect(mark.x-mark.w/2,mark.y-mark.h/2,mark.w,mark.h);
+        context.strokeStyle='#111';
+        context.fillStyle='white';
+        context.strokeText(i+1,mark.x,mark.y);
+        context.fillText(i+1,mark.x,mark.y);
+        return;
+      }
+      if(!area)return;
       if(!Number.isFinite(x+z))return;
       const px=area.x+(40+x)*sx,py=area.y+(30+z)*sy;
       context.strokeStyle=issue?'#ff5445':'#00f9ec';
