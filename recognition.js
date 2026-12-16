@@ -764,7 +764,7 @@ export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
       const portraits=images.flatMap(image=>image.picked).reduce((n,m)=>n+(m.boxes?.length||0),0);
       const empty = images.filter(image => !image.picked.length).map(image => image.number);
       update((portraits ? (possible
-        ? 'На кадрах '+portraits+' портретов. После исключения повторов выбрано '+(portraits-repeats)+'. Проверь совпадения перед сохранением.'
+        ? 'На кадрах '+portraits+' портретов. Автоматически отмечено для импорта — '+section.querySelectorAll('.box-portraits input:checked').length+'. Проверь совпадения перед сохранением.'
         : 'Всего портретов '+portraits+'. Проверь группы и убери повторы. Боевая сила под портретом не определяет уровень.') :
         'Найдено совпадений: ' + count + '. Сверь значки и числа перед передачей.') +
         (groups.size ? ' Ресурсов — ' + groups.size + '. Требуют ввода — ' + uncertain.length + '.' : '') +
