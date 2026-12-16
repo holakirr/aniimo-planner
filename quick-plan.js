@@ -1,3 +1,4 @@
+import {videoOption} from './video-option.js';
 import {renderRecognition} from './recognition.js';
 
 function node(tag,text='',cls=''){
@@ -25,7 +26,7 @@ export function quickPlan(root,{plan,read,save}){
   const back=node('button','Изменить выбор');
   const proceed=()=>{location.hash='#base?optimize=personal';};
   const source=plan.example?'Демонстрационная база':plan.items.length?'Твой черновик':'Пустая карта';
-  intro.append(node('h2','1. Выбери скриншоты'),node('p',source+' · RV '+plan.rv+' · '+plan.items.length+' построек. Для расчёта используем эту расстановку.'));
+  intro.append(node('h2','1. Выбери снимки или видео'),node('p',source+' · RV '+plan.rv+' · '+plan.items.length+' построек. Для расчёта используем эту расстановку.'));
   if(plan.example || !plan.items.length)intro.append(link('Сначала выбрать свою расстановку','#base'));
   const slots=[['pets','Бокс анимо','До 50 кадров по порядку. Покажи портреты целиком.'],['stock','Склад','До 5 кадров. Оставь видимыми числа под значками.']].map(([mode,title,hint])=>{
     const box=node('div'), label=node('label',title);
@@ -45,6 +46,12 @@ export function quickPlan(root,{plan,read,save}){
     };
     label.prepend(img);label.append(file,caption);
     box.append(label,node('small',hint),clear);
+    const video=videoOption(mode,frames=>{
+      if(intro.inert || intro.hidden || !box.isConnected)throw Error('Закрыто');
+      file.files=frames;
+      file.onchange();
+    });
+    box.append(video);
     inputs.append(box);
     return {mode,title,file};
   });
@@ -53,7 +60,7 @@ export function quickPlan(root,{plan,read,save}){
   intro.append(inputs,node('p','Можно загрузить что-то одно. До 20 МБ на снимок. Файлы останутся на устройстве.'),actions);
   const controls=node('div','','flow-buttons');
   controls.append(run,back);
-  footer.append(summary,node('p','Новые анимо получат метку «Для боя». Снять её для свободных работников можно в коллекции. Изменения расстановки сохраняются отдельно.'),controls);
+  footer.append(summary,node('p','Новые анимо получат метку «Для боя». В обзоре можно разрешить подбор свободных работников. Изменения расстановки сохраняются отдельно.'),controls);
   footer.hidden=true;
   page.append(intro,review,warning,footer);
   root.replaceChildren(page);

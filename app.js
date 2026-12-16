@@ -12,6 +12,16 @@ document.addEventListener('keydown',event=>{
   }
 });
 const routes = {
+  home: {
+    title: 'Обзор',
+    description: 'Ближайшие цели, запасы и боевой резерв по данным в этом браузере.',
+    load: () => import('./dashboard.js').then(module => root=>module.renderDashboard(root))
+  },
+  scan: {
+    title: 'Карта по снимку',
+    description: 'Проверь расположение построек перед добавлением в черновик.',
+    load: () => import('./sync.js').then(module => root=>module.renderSync(root,'scan'))
+  },
   base: {
     title: 'План базы',
     description: 'Расставь постройки, выбери рецепты и собери рабочий состав.',
@@ -24,7 +34,7 @@ const routes = {
   },
   plan: {
     title: 'План по скриншотам',
-    description: 'Загрузи бокс и склад, проверь совпадения и получи план развития базы и боевой отряд.',
+    description: 'Загрузи снимки или видео бокса и склада, проверь совпадения и получи план развития базы и боевой отряд.',
     load: () => import('./sync.js').then(module => root=>module.renderSync(root,true))
   },
   sync: {
@@ -48,13 +58,13 @@ let activeView;
 async function openView() {
   const [name, query] = location.hash.slice(1).split('?');
   const params = new URLSearchParams(query);
-  const key = Object.hasOwn(routes, name) ? name : 'base';
+  const key = Object.hasOwn(routes, name) ? name : 'home';
   const route = routes[key];
   files.open=false;
   document.querySelector('.advice-trigger')?.remove();
   document.querySelector('#file-actions').replaceChildren();
   document.body.dataset.view=key;
-  document.querySelector('#files summary').classList.toggle('current',key==='sync'||key==='plan');
+  document.querySelector('#files summary').classList.toggle('current',['sync','plan','scan'].includes(key));
   const root = document.createElement('section');
   root.setAttribute('aria-labelledby', 'page-title');
   const view = document.querySelector('#view');

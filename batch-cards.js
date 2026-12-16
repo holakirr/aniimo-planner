@@ -1,3 +1,4 @@
+import {videoOption} from './video-option.js';
 import {readCard,addTalents} from './card-reader.js';
 
 function element(tag,text='',className='') {
@@ -28,7 +29,12 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
   const controls=element('div','','toolbar');
   controls.append(save,cancel);
   const panel=element('section','','card-reader');
-  panel.append(element('h2','Скриншоты характеристик'),files,choose,progress,rows,summary,controls);
+  const video=videoOption('cards',async frames=>{
+    if(scanning || saving || !dialog.open)throw Error('Загрузка недоступна');
+    files.files=frames;
+    await files.onchange();
+  });
+  panel.append(element('h2','Скриншоты характеристик'),files,choose,video,progress,rows,summary,controls);
   dialog.append(panel);
   root.append(dialog);
   dialog.showModal();
@@ -130,7 +136,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
       return;
     }
     clear();
-    scanning=choose.disabled=true;
+    scanning=choose.disabled=video.inert=true;
     update();
     for(const [i,image] of list.entries()){
       if(!dialog.open || !dialog.isConnected)return;
@@ -158,7 +164,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
       }catch{row.append(element('p','Не удалось прочитать снимок.'));}
     }
     progress.textContent='Проверено снимков · '+list.length+'. Сверь экземпляры и отметь нужные поля. Замены нужно отметить вручную.';
-    scanning=choose.disabled=false;
+    scanning=choose.disabled=video.inert=false;
     choose.textContent='Выбрать другие снимки';
     update();
   };

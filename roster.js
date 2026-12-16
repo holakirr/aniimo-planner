@@ -1,3 +1,4 @@
+import {autoReserve} from './auto-reserve.js';
 import {getJobs} from './staffing.js';
 import {batchCards} from './batch-cards.js';
 import {cardReader} from './card-reader.js';
@@ -19,8 +20,14 @@ function loadList(key) {
 }
 
 function records() {
-  return loadList(collectionKey).filter(item => item && typeof item.id === 'string'
+  const pets=loadList(collectionKey).filter(item => item && typeof item.id === 'string'
     && typeof item.formId === 'string' && typeof item.name === 'string');
+  let plan;
+  try{plan=JSON.parse(localStorage.getItem('aniimo.companion.base.v1'));}catch{}
+  const picks=autoReserve(pets,Array.isArray(plan?.workers)?plan:{workers:[]});
+  // Derived metadata is not serialized into the collection or a later import.
+  for(const p of pets)if(picks.has(p.id))Object.defineProperty(p,'autoProtected',{value:true});
+  return pets;
 }
 
 export function getOwnedAniimo() {
@@ -137,7 +144,7 @@ export async function renderRoster(root) {
   const elements = [...new Set(forms.flatMap(form => form.elements))].sort();
   const jobs = [...new Set(forms.flatMap(form => Object.keys(form.jobs)))].sort();
   const journal=new Set(loadList('aniimo.companion.journal.v1'));
-  let tab = location.hash==='#roster?evolution=1' ? 'Эволюция' : journal.size && location.hash==='#roster?journal=1' ? 'Журнал' : records().length?'Коллекция':'Каталог', query = '', element = '', job = '', reserveFilter = '', visible = 30;
+  let tab = location.hash==='#roster?battle=1' ? 'Боевой отряд' : location.hash==='#roster?evolution=1' ? 'Эволюция' : journal.size && location.hash==='#roster?journal=1' ? 'Журнал' : records().length?'Коллекция':'Каталог', query = '', element = '', job = '', reserveFilter = '', visible = 30;
   const params=new URLSearchParams(location.hash.split('?')[1]||'');
   let advice=null;
   if(['develop','evolve','review','fighter'].includes(params.get('advice')) && params.get('id')){
@@ -260,7 +267,7 @@ export async function renderRoster(root) {
     reserve.type = 'checkbox'; reserve.disabled = Boolean(existing?.battleTeam || existing?.battleProtected || existing?.battleReserved);
     reserve.checked = Boolean(existing && isBattleReserve(existing));
     const mark = h('label', undefined, 'reserve-check');
-    mark.append(reserve, document.createTextNode(' Для боя'));
+    mark.append(reserve, document.createTextNode(existing?.autoProtected?' Для боя · автоподбор':existing?.temporaryReserve?' Для боя · временно':' Для боя'));
     const details = h('details', undefined, 'pet-individual-details');
     const rarity=h('input');
     rarity.maxLength=50;
@@ -328,6 +335,10 @@ export async function renderRoster(root) {
             return null;
           }
           merged[key] = edited[key];
+          if(key==='reserved'){
+            merged.temporaryReserve=false;
+            merged.manualBase=!edited.reserved;
+          }
           if (key==='talents' || key==='personality') merged.talentsComplete=false;
           if (key==='talents') merged.talentDetails=[];
           if (key==='personality') merged.natureId=null;
@@ -518,7 +529,7 @@ export async function renderRoster(root) {
           status.textContent='Проверь состав базы. Резерв не изменён.';
           return null;
         }
-        return current.map(p=>chosen.has(p.id)?{...p,reserved:true}:p);
+        return current.map(p=>chosen.has(p.id)?{...p,reserved:true,temporaryReserve:false,manualBase:false}:p);
       });
       if (saved && mounted.contains(host)) {
         for(const pet of pets) if(chosen.has(pet.id)) pet.reserved=true;

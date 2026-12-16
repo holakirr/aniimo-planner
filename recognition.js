@@ -99,7 +99,8 @@ function describeTemplate(entry, source) {
   const average = [0,1,2].map(channel => sorted.reduce((sum, point) => sum + point.rgb[channel], 0) / sorted.length);
   const variation = sorted.reduce((sum, point) => sum + point.rgb.reduce((diff, channel, index) =>
     diff + Math.abs(channel - average[index]), 0), 0) / (sorted.length * 3);
-  return {entry,faces:entry.type==="pets"?faceTemplates(source):null, ratio:box.width / box.height, points:sorted, threshold:Math.min(15, variation * .66)};
+  const centerX=(source.width/2-box.left)/box.width,centerY=(source.height/2-box.top)/box.height;
+  return {entry,centerX,centerY,faces:entry.type==="pets"?faceTemplates(source):null, ratio:box.width / box.height, points:sorted, threshold:Math.min(15, variation * .66)};
 }
 
 function template(entry) {
@@ -202,11 +203,11 @@ function slotMatches(source,strip,references) {
   return [...best.values()].sort((a,b)=>a.score-b.score);
 }
 
-async function recognize(file, catalog, category, valid, update, framesSeen) {
+async function recognize(file, catalog, category, valid, update, framesSeen, map=false) {
   const bitmap = await createImageBitmap(file);
   let source;
   try {
-    const scale = Math.min(1, 680 / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, (map ? 1600 : 680) / Math.max(bitmap.width, bitmap.height));
     source = imageData(bitmap, Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
   } finally { bitmap.close(); }
 
@@ -291,7 +292,7 @@ async function recognize(file, catalog, category, valid, update, framesSeen) {
     }
   }
   const matches = [];
-  const limit = Math.min(230, Math.round(Math.max(source.width, source.height) * .64));
+  const limit = Math.min(map ? 150 : 230, Math.round(Math.max(source.width, source.height) * .64));
   for (let size = 14; size <= limit; size = Math.max(size + 1, Math.round(size * 1.065))) {
     if (!valid()) return null;
     update('Ищем иконки разных размеров…');
@@ -849,4 +850,8 @@ export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
       return collect();
     }
   };
+}
+
+export async function scanBuildingMap(image, valid, update) {
+  return recognize(image, await loadCatalog(), 'buildings', valid, update, null, true);
 }

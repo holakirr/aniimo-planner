@@ -28,7 +28,7 @@ export function talentEffects(pet) {
 }
 
 export function isBattleReserve(pet) {
-  return Boolean(pet.location==='team' || pet.reserved || pet.battleTeam || pet.battleProtected || pet.battleReserved);
+  return Boolean(pet.autoProtected || pet.location==='team' || pet.reserved || pet.battleTeam || pet.battleProtected || pet.battleReserved);
 }
 
 export function canWorkAtBase(pet) {

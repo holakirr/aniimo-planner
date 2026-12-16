@@ -1,0 +1,10 @@
+.base-scan {display:grid; gap:12px; min-width:0; grid-template-columns:minmax(0,1fr)}
+.base-scan [hidden] {display:none!important}
+.base-scan canvas {width:100%; cursor:crosshair; border-radius:6px}
+.base-scan > div:first-of-type, .base-scan > div:last-of-type > div {display:flex; gap:10px; align-items:end; flex-wrap:wrap; padding:10px 0}
+.base-scan > div:last-of-type > div {border-top:1px solid #879a9955}
+.base-scan :is(label,input,select) {max-width:100%; min-width:0}
+.base-scan div label {display:grid; gap:4px; font-size:.86rem}
+.base-scan input[type=number] {width:6rem}
+.base-scan small {flex-basis:100%}
+.base-scan .has-error small {color:#b63626; font-weight:700}

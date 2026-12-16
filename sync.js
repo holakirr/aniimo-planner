@@ -102,7 +102,7 @@ function fromScreen(data,ctx,plan,notes) {
   const pets=data.pets.map(({formId,level,origin})=>{
     const f=ctx.forms.get(formId);
     check(f && (level===null || (Number.isInteger(level) && level>0)));
-    return {id:crypto.randomUUID(),formId,level,name:f.name,work:f.jobs,reserved:true,boxOrigin:origin||undefined,
+    return {id:crypto.randomUUID(),formId,level,name:f.name,work:f.jobs,reserved:true,temporaryReserve:true,boxOrigin:origin||undefined,
       skills:Object.entries(f.jobs).map(([skill,n])=>skill+' '+n).join(', ')};
   });
   if (pets.length) notes.push('Новые карточки помечены «Для боя», пока ты не проверишь резерв в разделе «Анимо». Повторное добавление создаст копии.');
@@ -401,6 +401,11 @@ export async function renderSync(root,quick=false) {
           for (const [route,label] of [['base','План базы'],['roster','Анимо'],['analytics','Аналитика']]) {
             const a=el('a',label);a.href='#'+route;preview.append(a,' ');
           }
+          if(quick==='scan'){
+            const open=el('a','Открыть обновлённый план базы');
+            open.href='#base';
+            preview.append(open);
+          }
           window.dispatchEvent(new CustomEvent('aniimo:collection-change'));
           window.dispatchEvent(new CustomEvent('aniimo-base-change'));
         };
@@ -413,6 +418,15 @@ export async function renderSync(root,quick=false) {
     const stamp=!isScreen && typeof data.receivedAt==='string'?new Date(data.receivedAt):null;
     show(el('h2',stamp && Number.isFinite(stamp.getTime())?'Снимок от '+stamp.toLocaleString('ru-RU'):'Сверка изменений'),
       ...options,...summary.map(line=>el('p',line)),details,actions);
+  }
+  if(quick==='scan'){
+    const {renderBaseScan}=await import('./base-scan.js');
+    const host=el('section','','an-panel');
+    page.append(host,preview);
+    root.replaceChildren(page);
+    host.addEventListener('base-scan-change',invalidate);
+    renderBaseScan(host,ctx,data=>present(data,true));
+    return;
   }
   file.onchange=async()=>{
     const f=file.files[0];file.value='';
