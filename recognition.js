@@ -1,3 +1,4 @@
+import {boxCrop,boxFrame,markOverlap} from './box-overlap.js';
 import {materialSamples,additionalMatches} from './inventory-match.js';
 import {inBox,portraitSamples,regularBox} from './portrait-match.js';
 import {faceTemplates,groupPortraits,boxPortraits,inventorySlots,stripReading} from './inventory-grid.js';
@@ -364,7 +365,7 @@ function numeric(title, min, step = 1) {
 
 function screenshot(source, match) {
   const crop = canvas(match.width, match.height);
-  crop.getContext('2d').putImageData(source, -match.x, -match.y);
+  crop.getContext('2d').putImageData(match.crop || source, match.crop ? 0 : -match.x, match.crop ? 0 : -match.y);
   crop.className = 'recognition-crop';
   crop.setAttribute('aria-label', 'Фрагмент скриншота');
   crop.setAttribute('role', 'img');
@@ -406,10 +407,18 @@ export function renderRecognition(root, {onResult}) {
   submit.disabled = true;
   scan.disabled = add.disabled = true;
   toolbar.append(label('Скриншоты', file), label('Что искать', category), scan);
-  form.append(toolbar, status, preview, skipped, review, add, submit);
+  const overlap=el('div','','box-overlap');
+  overlap.hidden=true;
+  const confirmed=el('input');
+  confirmed.type='checkbox';
+  const notice=el('span');
+  const approval=el('label');
+  approval.append(confirmed, ' Я сверил совпадения и выбрал нужные карточки');
+  overlap.append(notice,approval);
+  form.append(toolbar, status, preview, skipped, overlap, review, add, submit);
   section.append(el('h2', 'Распознавание скриншотов'),
-    el('p', 'До пяти снимков. Для склада выбери «Ресурсы». Оставь видимыми целые числа под значками. Повторы одного ресурса не суммируются. Снимки остаются в браузере.'),
-    el('p', 'Для коллекции выбери «Анимо» и открой бокс с видимыми портретами. Снимки без ID могут дать дубли. Проверь выбранные карточки перед сохранением.'), form);
+    el('p', 'До пяти снимков во всех категориях, до 50 в режиме «Анимо». Для склада выбери «Ресурсы». Оставь видимыми целые числа под значками. Повторы одного ресурса не суммируются. Снимки остаются в браузере.'),
+    el('p', 'Для коллекции выбери «Анимо» и открой бокс с видимыми портретами. Загружай кадры по порядку. Повтор одного файла пропускаем. У карточек нет ID, поэтому проверь совпадения при прокрутке.'), form);
   root.replaceChildren(section);
 
   function addRow(match, source, type, number, group = []) {
@@ -449,11 +458,17 @@ export function renderRecognition(root, {onResult}) {
       for(const [index,box] of match.boxes.entries()) {
         const input=el('input');
         input.type='checkbox';
-        input.checked=true;
+        input.checked=!box.repeat;
         input.setAttribute('aria-label','Включить анимо '+(index+1)+' в группу');
         input.onchange=selection;
         selectedPets.push(input);
         const tile=el('label');
+        if(box.previous) {
+          tile.className='box-pair';
+          tile.append(el('small','Снимок '+box.previous.number),screenshot(null,box.previous));
+          input.setAttribute('aria-label','Добавить также карточку со снимка '+box.number+', номер '+(index+1));
+        }
+        if(box.origin) tile.append(el('small',box.origin));
         tile.append(screenshot(source,box),input);
         portraits.append(tile);
       }
@@ -474,7 +489,7 @@ export function renderRecognition(root, {onResult}) {
       if(match.boxes.length>1) {
         row.append(button('Разделить на карточки',()=>{
           for(const [i,box] of match.boxes.entries()) if(selectedPets[i].checked) {
-            addRow({...match,boxes:[box],entry:entry()||{type:'pets'}},source,'pets',number);
+            addRow({...match,boxes:[{...box,repeat:false}],entry:entry()||{type:'pets'}},source,'pets',number);
           }
           remove.click();
         }));
@@ -548,10 +563,16 @@ export function renderRecognition(root, {onResult}) {
     chooser.onchange = () => choices();
     choice.onchange = drawFields;
     choices(match?.entry.id);
-    const record = {entry, count:()=>selectedPets.length ? selectedPets.filter(i=>i.checked).length : 1, values:() => Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, key==='level' && input.value==='' ? null : Number(input.value)]))};
+    const record = {entry, origins:()=>selectedPets.length
+      ? match.boxes.filter((_,i)=>selectedPets[i].checked).map(box=>box.origin)
+      : [null], count:()=>selectedPets.length ? selectedPets.filter(i=>i.checked).length : 1, values:() => Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, key==='level' && input.value==='' ? null : Number(input.value)]))};
     const remove = button('Убрать', () => {
       rows.delete(record);
       row.remove();
+      if(!overlap.hidden && !review.querySelector('.box-pair')) {
+        overlap.hidden=true;
+        confirmed.required=false;
+      }
       if(match?.manual) match.trigger.disabled=false;
       submit.disabled = !rows.size;
     });
@@ -568,8 +589,9 @@ export function renderRecognition(root, {onResult}) {
       status.textContent = 'Выбери PNG, JPEG или WebP.';
       return;
     }
-    if (selected.length > 5 || selected.some(image => image.size > 20 * 1024 * 1024)) {
-      status.textContent = 'Можно выбрать до пяти изображений по 20 МБ каждое.';
+    const limit=category.value==='pets' ? 50 : 5;
+    if (selected.length > limit || selected.some(image => image.size > 20 * 1024 * 1024)) {
+      status.textContent = 'Можно выбрать до '+limit+' изображений по 20 МБ каждое.';
       return;
     }
     if (rows.size && !window.confirm('Заменить текущие строки распознавания?')) return;
@@ -582,7 +604,8 @@ export function renderRecognition(root, {onResult}) {
     update('Загружаем иконки из справочника…');
     try {
       const images = [], seen = new Set(), previews = document.createDocumentFragment();
-      let count = 0, repeated = 0;
+      const frames=[];
+      let count = 0, repeated = 0, possible = 0;
       for (const [index, image] of selected.entries()) {
         const number = index + 1;
         current = number;
@@ -601,7 +624,34 @@ export function renderRecognition(root, {onResult}) {
         const title = 'Снимок ' + number + ' · найдено ' + found;
         full.setAttribute('role', 'img');
         full.setAttribute('aria-label', title);
-        previews.append(el('p', title), full);
+        if(selected.length>5) {
+          const small=canvas(Math.ceil(full.width/2),Math.ceil(full.height/2));
+          small.getContext('2d').drawImage(full,0,0,small.width,small.height);
+          small.setAttribute('role','img');
+          small.setAttribute('aria-label',title);
+          previews.append(el('p',title),small);
+          full.width=0;
+        } else previews.append(el('p', title), full);
+        // Number detected portraits before grouping. Do not retain any image data in storage.
+        const boxes=result.picked.flatMap(m=>m.boxes||[]);
+        boxes.sort((a,b)=>a.y-b.y || a.x-b.x);
+        for(let i=0;i<boxes.length;){
+          let end=i+1;
+          while(end<boxes.length && boxes[end].y-boxes[i].y<boxes[i].height*.4) end++;
+          boxes.slice(i,end).sort((a,b)=>a.x-b.x).forEach((box,k)=>{
+            box.origin='Снимок '+number+' · портрет '+(i+k+1);
+          });
+          i=end;
+        }
+        if(boxes.length && selected.length>1) {
+          const frame=boxFrame(result.source,result.picked,number);
+          possible+=markOverlap(frames,frame);
+          frames.push(frame);
+        }
+        if(category.value==='pets' && selected.length>1) {
+          for(const match of result.picked) if(!match.boxes) match.crop=boxCrop(result.source,match);
+          result.source=null;
+        }
         images.push({...result, number});
         count += found;
       }
@@ -634,11 +684,21 @@ export function renderRecognition(root, {onResult}) {
           (rows.size ? ' Прежние строки сохранены.' : ''));
         return;
       }
+      overlap.hidden=!possible;
+      confirmed.required=Boolean(possible);
+      confirmed.checked=false;
+      notice.textContent='Возможные повторы при прокрутке · '+possible+'. В каждой паре сверху показана предыдущая карточка. Флажок добавляет нижнюю как отдельную особь. При уверенном совпадении флажок снят.';
       review.replaceChildren();
       rows.clear();
       const groups = new Map();
+      const forms=new Map();
       for (const {source, picked, number} of images) {
         for (const match of picked) {
+          if(match.boxes && frames.length>1 && match.entry.id) {
+            if(!forms.has(match.entry.id)) forms.set(match.entry.id,{...match,boxes:[]});
+            forms.get(match.entry.id).boxes.push(...match.boxes);
+            continue;
+          }
           if (!match.reading) {
             addRow(match, source, match.entry.type, selected.length > 1 ? number : null);
             continue;
@@ -647,21 +707,23 @@ export function renderRecognition(root, {onResult}) {
           groups.get(match.entry.id).push({match, source, number});
         }
       }
+      for(const match of forms.values()) addRow(match,null,'pets');
       for (const group of groups.values()) {
         addRow(group[0].match, group[0].source, 'stock', null, group);
       }
       const uncertain = [...review.querySelectorAll('.recognition-uncertain')];
+      review.prepend(...review.querySelectorAll('.recognition-row:has(.box-pair)'));
       review.prepend(...uncertain);
       const splitImages=images.filter(i=>i.split).map(i=>i.number);
       const unmatched=images.reduce((n,image)=>n+(image.unmatched||0),0);
       const portraits=images.flatMap(image=>image.picked).reduce((n,m)=>n+(m.boxes?.length||0),0);
       const empty = images.filter(image => !image.picked.length).map(image => image.number);
-      update((portraits ? 'Портретов в боксе — '+portraits+'. Проверь группы и убери повторы. Боевая сила под портретом не определяет уровень.' :
+      update((portraits ? 'Всего портретов '+portraits+'. Проверь группы и убери повторы. Боевая сила под портретом не определяет уровень.' :
         'Найдено совпадений: ' + count + '. Сверь значки и числа перед передачей.') +
         (groups.size ? ' Ресурсов — ' + groups.size + '. Требуют ввода — ' + uncertain.length + '.' : '') +
         (splitImages.length ? ' Склад справа, рюкзак слева пропущен. Снимки — '+splitImages.join(', ')+'.' : '') +
         (unmatched ? ' Проверь пропущенные ячейки на снимках — ' + unmatched + '.' : '') +
-        (repeated ? ' Пропущено одинаковых файлов — ' + repeated + '.' : '') +
+        (repeated ? ' Пропущено одинаковых файлов ' + repeated + '.' : '') +
         (empty.length ? ' Без совпадений — ' + empty.join(', ') + '.' : '') +
         (images.some(image => image.picked.reduce((n,m)=>n+(m.boxes?.length??1),0) >= maxMatches) ? ' Достигнут лимит в 60 значков на снимок. Выбери одну категорию или обрежь снимок.' : ''));
     } catch {
@@ -687,7 +749,7 @@ export function renderRecognition(root, {onResult}) {
         status.textContent = 'Проверь слишком большое число в одной из строк.';
         return;
       }
-      if (type === 'pets') for(let i=0;i<row.count();i++) result.pets.push({formId:id, level:values.level??null});
+      if (type === 'pets') for(const origin of row.origins()) result.pets.push({formId:id, level:values.level??null,origin});
       if (type === 'buildings') result.buildings.push({buildingId:id, ...values});
       if (type === 'stock') {
         if (Object.hasOwn(result.stock, id)) {

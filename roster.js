@@ -1,3 +1,5 @@
+import {cardReader} from './card-reader.js';
+import {renderPersonalAdvice} from './pet-advice.js';
 import {canWorkAtBase, carrying, hasWorkTalent, isBattleReserve, talentEffects, workRank, workTalentContexts} from './roster-recommendations.js';
 import {readCollection,mergeCollection} from './collection-import.js';
 const collectionKey = 'aniimo.companion.collection.v1';
@@ -132,7 +134,8 @@ export async function renderRoster(root) {
   const status = h('div', '', 'roster-status');
   status.setAttribute('role', 'status');
   const notice=h('p','Для старых карточек не хватает данных. Заново импортируй снимок базы перед изменением коллекции, чтобы проверить защиту и сохранить действующие назначения.','panel');
-  mounted.append(tabs, notice, filters, status, results);
+  const suggestions=h('div',undefined,'personal-picks');
+  mounted.append(tabs, notice, suggestions, filters, status, results);
 
   function save(key, value) {
     try {
@@ -240,13 +243,16 @@ export async function renderRoster(root) {
     const mark = h('label', undefined, 'reserve-check');
     mark.append(reserve, document.createTextNode(' Для боя'));
     const details = h('details', undefined, 'pet-individual-details');
+    const rarity=h('input');
+    rarity.maxLength=50;
+    rarity.value=existing?.rarityLabel||'';
     const talents = h('input');
     talents.maxLength = 200;
     talents.value = existing?.talents || '';
     const personality = h('input');
     personality.maxLength = 60;
     personality.value = existing?.personality || '';
-    details.append(h('summary', 'Таланты и индивидуальные параметры'), field('Характер', personality), field('Таланты', talents));
+    details.append(h('summary', 'Таланты и индивидуальные параметры'), field('Редкость',rarity), field('Характер', personality), field('Таланты', talents));
     const individual = individualStats.map((label, index) => {
       const input = h('input');
       input.type = 'number';
@@ -264,11 +270,12 @@ export async function renderRoster(root) {
     const skills = Object.entries(form.jobs).map(([skill,rank]) => skill+' '+rank).join(', ');
     formEl.append(title, h('p', form.name+' · '+form.form), field('Имя в коллекции', name),
       field('Уровень', level), details, mark, h('p', 'Анимо с меткой «Для боя» исключаются из подбора на базу.', 'muted'), actions);
-    if (existing) title.after(h('p', '№' + existing.id, 'muted'));
+    details.before(cardReader(dialog,form,forms,{level,individual,labels:individualStats,talents,rarity,details}));
+    if (existing) title.after(h('p', [existing.boxOrigin,'№'+existing.id].filter(Boolean).join(' · '), 'muted'));
     function formValues() {
       return {
         name: name.value.trim(), level: level.value === '' ? null : Number(level.value),
-        reserved: reserve.checked, talents: talents.value.trim(), personality: personality.value.trim(),
+        reserved: reserve.checked, rarityLabel:rarity.value.trim(), talents: talents.value.trim(), personality: personality.value.trim(),
         individual: individual.map(input => input.value === '' ? null : Number(input.value)),
       };
     }
@@ -294,7 +301,7 @@ export async function renderRoster(root) {
         const latest = current[index];
         if (reserving && !assignmentUnchanged(existing.id, pins)) return null;
         const merged = {...latest};
-        const fields = ['name', 'level', 'reserved', 'talents', 'personality'];
+        const fields = ['name', 'level', 'reserved', 'talents', 'personality', 'rarityLabel'];
         for (const key of fields) {
           if (initial[key] === edited[key]) continue;
           if (latest[key] !== existing[key] && latest[key] !== edited[key]) {
@@ -337,7 +344,8 @@ export async function renderRoster(root) {
     const content = h('div', undefined, 'pet-copy');
     content.append(h('h3', owned?.name || form.name), h('p', [owned ? form.name : form.en, form.form].join(' · '), 'muted'));
     if (owned) content.append(h('p', [owned.level ? 'Ур. '+owned.level : '', isBattleReserve(owned) ? 'Для боя' : owned.unavailable ? 'Недоступен для базы' : 'Для базы'].filter(Boolean).join(' · ')));
-    if (owned) content.append(h('p', '№' + owned.id, 'muted'));
+    if(owned?.rarityLabel)content.append(h('p',owned.rarityLabel));
+    if (owned) content.append(h('p', [owned.boxOrigin,'№'+owned.id].filter(Boolean).join(' · '), 'muted'));
     if (owned?.missingFromSnapshot) content.append(h('p','Нет в последнем снимке','muted'));
     const work = owned ? owned.work ?? {} : form.jobs;
     const facts = h('div', undefined, 'pet-facts');
@@ -402,6 +410,7 @@ export async function renderRoster(root) {
     line('На базу', x => !x.owned ? 'Форма из каталога' : isBattleReserve(x.owned)
       ? 'Боевой резерв' : x.owned.unavailable ? 'Недоступен' : 'Доступен');
     if (entries.some(x => x.owned?.personality)) line('Характер', x=>x.owned?.personality || null);
+    if(entries.some(x=>x.owned?.rarityLabel))line('Редкость',x=>x.owned?.rarityLabel||null);
     if (entries.some(x => x.owned?.talents)) line('Таланты', x=>x.owned?.talents || null);
     individualStats.forEach((stat, index) => {
       if (entries.some(x=>x.owned?.individual?.[index] != null)) {
@@ -563,6 +572,14 @@ export async function renderRoster(root) {
       button.setAttribute('aria-pressed',String(item===tab)); tabs.append(button);
     }
     if(!pets.length)tabs.append(btn('Загрузить коллекцию',()=>input.click(),'primary'));
+    suggestions.replaceChildren();
+    suggestions.hidden=tab!=='Коллекция'||!pets.length;
+    if(!suggestions.hidden)renderPersonalAdvice(suggestions,pets,byId,getBasePlan());
+    if(tab==='Коллекция'||tab==='Каталог'){
+      const upload=h('a','Импорт из бокса');
+      upload.href='#sync?box=1';
+      tabs.append(upload);
+    }
     filters.replaceChildren();
     if (tab==='Отбор'||tab==='Эволюция'||tab==='Боевой отряд') return recommendations(pets);
     if (tab!=='Сравнение') {
@@ -588,4 +605,11 @@ export async function renderRoster(root) {
     list();
   }
   draw();
+  const requested=params.get('card');
+  if(requested){
+    const target=records().find(p=>p.id===requested);
+    if(target && byId.has(target.formId))edit(byId.get(target.formId),target);
+    else status.textContent='Этой карточки больше нет в коллекции.';
+    history.replaceState(history.state,'','#roster');
+  }
 }

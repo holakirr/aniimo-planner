@@ -17,7 +17,8 @@ export function hasWorkTalent(pet, talent) {
 }
 
 export function workTalentContexts(skill) {
-  return Object.values(buildingTalents).filter(([, , work]) => skill === work);
+  return Object.entries(buildingTalents).filter(([, [, , work]]) => skill === work)
+    .map(([id, context]) => [...context, id]);
 }
 
 export function talentEffects(pet) {
@@ -27,7 +28,7 @@ export function talentEffects(pet) {
 }
 
 export function isBattleReserve(pet) {
-  return Boolean(pet.reserved || pet.battleTeam || pet.battleProtected || pet.battleReserved);
+  return Boolean(pet.location==='team' || pet.reserved || pet.battleTeam || pet.battleProtected || pet.battleReserved);
 }
 
 export function canWorkAtBase(pet) {

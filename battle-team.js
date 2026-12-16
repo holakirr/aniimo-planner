@@ -146,19 +146,27 @@ function rankFighters(pets,catalog,plan) {
   return {rows,home,unavailable,unknown};
 }
 
-export function rolePicks(pets,catalog,plan) {
+export function rolePicks(pets,catalog,plan,{preliminary=false}={}) {
   const {rows}=rankFighters(pets,catalog,plan);
   const picks=new Map();
   for(const [role,label] of Object.entries(names)){
-    const [leader,next]=rows.filter(row=>row.role===role && row.individual!==null && row.level!==null);
+    const [leader,next]=rows.filter(row=>row.role===role &&
+      (preliminary || row.individual!==null && row.level!==null));
     if(!leader)continue;
-    const reasons=[label,'ур. '+leader.level,attributes[leader.index]+' '+leader.individual];
-    if(leader.matches.length)reasons.push('Таланты — '+leader.matches.join(', '));
+    const reasons=[label,'ур. '+(leader.level??'?'),attributes[leader.index]+' '+(leader.individual??'?')];
+    if(preliminary){
+      reasons.push(leader.metric+' формы '+(leader.base??'?'));
+      if(leader.level===null || leader.individual===null || leader.pet.talentsComplete!==true ||
+        leader.pet.individualComplete!==true)reasons.push('Предварительно. Проверь уровень, таланты и параметры.');
+    }
+    if(leader.matches.length)reasons.push('Таланты · '+leader.matches.join(', '));
     if(next){
       const metrics=['уровень','совпадения талантов','индивидуальный параметр','характеристика формы','боевой резерв'];
       const idx=leader.key.findIndex((v,i)=>v!==next.key[i]);
-      reasons.push(idx<0?'Равенство с №'+next.pet.id:
-        'Преимущество перед №'+next.pet.id+' — '+metrics[idx]+' ('+(leader.key[idx]===-1?'?':leader.key[idx])+' против '+(next.key[idx]===-1?'?':next.key[idx])+')');
+      reasons.push(idx<0?'Равенство по известным данным с №'+next.pet.id:
+        preliminary && (next.key[idx]===-1 || idx===1 && next.pet.talentsComplete!==true)
+          ?'У №'+next.pet.id+' неполные данные для сравнения':
+        'Преимущество перед №'+next.pet.id+' · '+metrics[idx]+' ('+(leader.key[idx]===-1?'?':leader.key[idx])+' против '+(next.key[idx]===-1?'?':next.key[idx])+')');
     }else reasons.push('Единственный подходящий кандидат');
     picks.set(leader.pet.id,reasons.join(' · '));
   }

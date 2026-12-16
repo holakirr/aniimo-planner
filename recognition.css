@@ -39,3 +39,25 @@
 .stock-fragments {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:.5rem;margin-top:.6rem}
 .stock-fragments button {display:grid;justify-items:center;gap:.2rem;min-width:0;padding:.4rem;font-size:.81rem}
 .stock-fragments .recognition-label {width:105px;height:32px}
+.box-overlap {background:#fff8e9;padding:.7rem;border-radius:10px;color:#523d19}
+.box-overlap label {display:block;margin-top:.5rem;font-weight:650}
+.box-overlap input {width:18px;height:18px;vertical-align:middle}
+.box-portraits {align-items:end}
+.box-portraits .box-pair {border:2px solid #b17b27;border-radius:8px;padding:.2rem}
+.box-portraits label small {display:block;font-size:.74rem}
+.box-portraits label:has(small) input[type=checkbox] {top:auto;bottom:0}
+.box-portraits label.box-pair:has(:not(:checked)[type=checkbox]) canvas:first-of-type {opacity:1}
+
+.personal-picks,.card-reader {background:var(--cream);border:1px solid var(--line);border-radius:16px;padding:1rem;margin:.75rem 0;overflow-wrap:anywhere;min-width:0}
+.personal-picks h3,.personal-picks p {margin:0 0 .6rem}
+.personal-picks summary {cursor:pointer;font-weight:650;color:var(--green);padding:.6rem 0}
+.personal-picks details {border-top:1px solid var(--line)}
+.personal-picks p,.card-reader p {font-size:.9rem;line-height:1.45;color:var(--muted)}
+.personal-picks>p:last-child {margin:.5rem 0 0}
+.card-reader {display:grid;gap:.55rem;background:var(--paper);margin:0}
+.card-reader label {display:flex;align-items:center;gap:.45rem;padding:.38rem 0}
+.card-reader input[type=checkbox] {width:1.1rem;height:1.1rem;flex-shrink:0;accent-color:var(--green)}
+.card-reader button {width:100%;white-space:normal}
+.card-reader div:empty {display:none}
+.personal-picks details a {display:inline-block;margin-bottom:.75rem;color:var(--green);font-weight:650}
+.personal-picks details strong {display:block}

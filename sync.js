@@ -1,3 +1,4 @@
+import {renderPersonalAdvice} from './pet-advice.js';
 import {readJournal} from './journal.js';
 import {validPins} from './pins.js';
 import {showLayoutConfirmation} from './library.js';
@@ -98,10 +99,10 @@ function snapshot(data,ctx,notes,keepDraft) {
   return {pets,stock,plan:{version:1,rv:data.rv,items,workers:crew,incumbents:crew,audit:['Импорт основной карты без оптимизации']}};
 }
 function fromScreen(data,ctx,plan,notes) {
-  const pets=data.pets.map(({formId,level})=>{
+  const pets=data.pets.map(({formId,level,origin})=>{
     const f=ctx.forms.get(formId);
     check(f && (level===null || (Number.isInteger(level) && level>0)));
-    return {id:crypto.randomUUID(),formId,level,name:f.name,work:f.jobs,reserved:true,
+    return {id:crypto.randomUUID(),formId,level,name:f.name,work:f.jobs,reserved:true,boxOrigin:origin||undefined,
       skills:Object.entries(f.jobs).map(([skill,n])=>skill+' '+n).join(', ')};
   });
   if (pets.length) notes.push('Новые карточки помечены «Для боя», пока ты не проверишь резерв в разделе «Анимо». Повторное добавление создаст копии.');
@@ -363,6 +364,13 @@ export async function renderSync(root) {
           if(!save.isConnected)return;
           persist(raw,next);
           show(el('h2','Данные сохранены'),el('p','Обновлена только копия в браузере.'));
+          if(next[0] && next[0]!==raw[0]){
+            const suggestions=el('div','','personal-picks');
+            preview.append(suggestions);
+            try {renderPersonalAdvice(suggestions,JSON.parse(next[0]),ctx.forms,getBasePlan());}
+            catch {suggestions.textContent='Открой коллекцию, чтобы пересчитать рекомендации.';}
+            preview.append(el('p','Чтобы уточнить подбор, открой «Анимо», нажми «Изменить» на нужной карточке и загрузи её скриншот.'));
+          }
           if(stockImport) {
             const link=el('a',level?'Рассчитать производство для RV '+target:'Указать цель развития');
             link.href=level?'#progression?target='+target:'#progression';
@@ -422,4 +430,9 @@ export async function renderSync(root) {
     try {present(result,true);return true;}
     catch(e){report(e);return false;}
   }});
+  if(location.hash==='#sync?box=1'){
+    const category=screen.querySelector('.recognition select');
+    category.value='pets';
+    screen.scrollIntoView({block:'start'});
+  }
 }

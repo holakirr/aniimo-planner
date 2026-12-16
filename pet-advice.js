@@ -1,5 +1,6 @@
 import {selectAniimo} from './selection.js';
-import {isBattleReserve} from './roster-recommendations.js';
+import {rolePicks} from './battle-team.js';
+import {hasWorkTalent, individualTotal, workTalentContexts, isBattleReserve} from './roster-recommendations.js';
 
 const key='aniimo.companion.collection.v1';
 let catalogPromise;
@@ -15,7 +16,7 @@ function catalog(){
 }
 
 function identity(pet){
-  return pet.name+' №'+pet.id;
+  return pet.name+(pet.boxOrigin?' · '+pet.boxOrigin+' · №'+pet.id.slice(0,8):' №'+pet.id);
 }
 
 export async function petAdvice(plan){
@@ -74,4 +75,165 @@ export async function petAdvice(plan){
   const fighter=candidates.find(row=>row.fighter&&!shown.has(row.pet.id)) || candidates.find(row=>row.fighter);
   if(fighter)add('fighter',fighter,'Оценить для отряда',fighter.fighter);
   return advice;
+}
+
+function localCard(pet){
+  return pet.location===undefined && pet.protectionUnknown===undefined &&
+    pet.unavailable===undefined && pet.protectedReasons===undefined && typeof pet.reserved==='boolean';
+}
+
+function knownTotal(pet){
+  if((!localCard(pet) && pet.individualComplete!==true) || !Array.isArray(pet.individual) ||
+    !pet.individual.every(v=>Number.isSafeInteger(v)&&v>=0))return null;
+  return individualTotal(pet);
+}
+
+function free(pet){
+  if(localCard(pet))return !isBattleReserve(pet);
+  return pet.location==='box' && pet.unavailable===false && pet.baseEligible===true &&
+    Array.isArray(pet.protectedReasons) && !pet.protectedReasons.length && !isBattleReserve(pet);
+}
+
+function choice(pet,label,why){
+  return {id:pet.id,title:label+' · '+identity(pet),why};
+}
+
+// Compare every current copy, including protected or busy peers. A partial group
+// cannot establish a winner. Rank the shortlist by the gap within each form.
+function development(current,forms,available,notes){
+  const groups=new Map();
+  for(const pet of current){
+    if(!groups.has(pet.formId))groups.set(pet.formId,[]);
+    groups.get(pet.formId).push({pet,total:knownTotal(pet)});
+  }
+  const leaders=[];
+  let incomplete=0;
+  for(const [id,group] of groups){
+    if(group.length<2)continue;
+    if(!forms.get(id)?.kind || group.some(row=>row.total===null)){
+      incomplete++;
+      continue;
+    }
+    group.sort((a,b)=>b.total-a.total);
+    const [{pet,total},second]=group;
+    if(total===second.total || !available.has(pet.id))continue;
+    const gain=total-second.total;
+    const details=['Сумма шести параметров '+total+' против '+second.total+
+      ' у №'+second.pet.id+' (+'+gain+'). Всего экземпляров этой формы в снимке '+group.length+'.'];
+    if(pet.talents)details.push('Таланты · '+pet.talents);
+    if(pet.talentsComplete!==true)details.push('Таланты известны не полностью.');
+    if(pet.enhanced)details.push('Параметры уже усилены.');
+    leaders.push({gain,item:choice(pet,'Ур. '+pet.level,details.join(' '))});
+  }
+  if(incomplete)notes.push('Форм с неполными данными для сравнения дублей · '+incomplete+'.');
+  return leaders.sort((a,b)=>b.gain-a.gain).slice(0,3).map(row=>row.item);
+}
+
+function specialists(pool,forms,plan){
+  const skills=new Set();
+  for(const form of forms.values())if(form.kind)for(const skill of Object.keys(form.jobs||{}))skills.add(skill);
+  const planned=new Set((Array.isArray(plan.items) ? plan.items : []).map(item=>String(item?.buildingId)));
+  const jobs=[];
+  for(const skill of skills){
+    const context=workTalentContexts(skill)[0];
+    const [building,talent,,buildingId]=context||[];
+    const rows=[];
+    for(const pet of pool){
+      const rank=pet.work?.[skill];
+      if(!Number.isInteger(rank)||rank<1||rank>10)continue;
+      const bonus=Boolean(talent && (localCard(pet) ? hasWorkTalent(pet,talent) :
+        Array.isArray(pet.talentDetails) && pet.talentDetails.some(t=>t?.known===true && t.name===talent)));
+      rows.push({pet,rank,bonus});
+    }
+    if(!rows.length)continue;
+    rows.sort((a,b)=>b.rank-a.rank || Number(b.bonus)-Number(a.bonus) || a.pet.id.localeCompare(b.pet.id));
+    jobs.push({skill,building,talent,rows,inPlan:planned.has(buildingId)});
+  }
+  // Fill scarce skills first so a versatile worker is never proposed twice.
+  jobs.sort((a,b)=>Number(b.inPlan)-Number(a.inPlan) || a.rows.length-b.rows.length);
+  const used=new Set(),base=[];
+  for(const {skill,building,talent,rows} of jobs){
+    const [first,other]=rows.filter(row=>!used.has(row.pet.id));
+    if(!first)continue;
+    const {pet,rank,bonus}=first;
+    used.add(pet.id);
+    const why=[];
+    if(building)why.push(building+(bonus?' · '+talent+' +20%.':'.'));
+    if(localCard(pet))why.push('Ранг по справочнику формы. Проверь доступность в игре.');
+    if(other){
+      why.push('У №'+other.pet.id+' ранг '+other.rank+
+        (rank===other.rank && bonus && !other.bonus?' без подтверждённого бонуса.':'.'));
+    }else why.push('Других свободных кандидатов в подборе нет.');
+    if(pet.talentsComplete!==true)why.push('Таланты известны не полностью.');
+    base.push(choice(pet,skill+' '+rank,why.join(' ')));
+    if(base.length===4)break;
+  }
+  return base;
+}
+
+export function personalAdvice(pets,forms,plan){
+  const result={battle:[],develop:[],base:[],notes:[]};
+  const {notes}=result;
+  const ids=new Set();
+  if(!(forms instanceof Map)||!Array.isArray(plan?.workers)||!Array.isArray(pets)||!pets.every(p=>
+    typeof p?.id==='string' && p.id && !ids.has(p.id) && ids.add(p.id))){
+    notes.push('Проверь идентификаторы анимо и состав базы.');
+    return result;
+  }
+  const current=pets.filter(p=>!p.missingFromSnapshot);
+  const busy=new Set([...plan.workers,...Object.values(plan.pins||{})]);
+  const available=current.filter(p=>{
+    if(busy.has(p.id))return false;
+    if(localCard(p))return true;
+    if(p.protectionUnknown!==false)return false;
+    return free(p) || p.location==='team' ||
+      (isBattleReserve(p) && p.location==='box' && p.unavailable===false);
+  });
+  const combat=available.filter(p=>forms.get(p.formId)?.kind);
+  const picks=rolePicks(combat,forms,plan,{preliminary:true});
+  const byId=new Map(combat.map(p=>[p.id,p]));
+  for(const [id,why] of picks){
+    const pet=byId.get(id);
+    result.battle.push(choice(pet,pet.battleTeam?'В отряде':isBattleReserve(pet)?'В резерве':'Кандидат',why));
+  }
+  const eligible=new Set(available.filter(p=>Number.isInteger(p.level)&&p.level>0).map(p=>p.id));
+  result.develop=development(current,forms,eligible,notes);
+  const keep=new Set(result.develop.map(row=>row.id));
+  for(const id of picks.keys()){
+    const pet=byId.get(id);
+    if(pet.level && knownTotal(pet)!==null)keep.add(id);
+  }
+  result.base=specialists(available.filter(p=>free(p)&&!keep.has(p.id)),forms,plan);
+  if(available.some(localCard))notes.push('Для локальных карточек проверь назначение в игре. Метка «Для боя» исключает анимо из подбора на базу.');
+  if(current.length<pets.length)notes.push('Вне последнего снимка · '+(pets.length-current.length)+'.');
+  if(available.length<current.length)notes.push('Заняты или доступность не подтверждена · '+(current.length-available.length)+'.');
+  const partial=available.filter(p=>!forms.get(p.formId)?.kind || !p.level || knownTotal(p)===null || p.talentsComplete!==true);
+  if(partial.length)notes.push('Неполные боевые данные · '+partial.length+'. Знак «?» означает, что значение неизвестно.');
+  return result;
+}
+
+export function renderPersonalAdvice(host,pets,forms,plan){
+  const advice=personalAdvice(pets,forms,plan);
+  function node(tag,text){
+    const el=document.createElement(tag);
+    el.textContent=text;
+    return el;
+  }
+  host.style.overflowWrap='anywhere';
+  host.replaceChildren(node('h3','Рекомендации по коллекции'));
+  for(const [key,label,method,empty] of [
+    ['battle','Для боя','По одному кандидату на роль. Сначала сравниваем уровень, затем подходящие таланты, личный параметр и показатель формы. Это ориентир без учёта противника.','Нет доступных кандидатов с известной ролью.'],
+    ['develop','Кого развивать','Сравниваем сумму параметров внутри формы. Выше в списке те, кто сильнее опережает ближайшего дубля. Характер и эффекты талантов в сумму не входят.','Нет доступных дублей с подтверждённым преимуществом по сумме параметров.'],
+    ['base','Для базы','Сначала подбираем специалистов для построек плана, затем для работ с наименьшим числом кандидатов. При равном ранге учитываем рабочий талант. Боевой резерв, кандидаты на развитие и бойцы с известным уровнем и шестью параметрами исключены. Проверь требования рецепта.','Нет свободных специалистов. Проверь метки «Для боя» и план базы.']
+  ]){
+    const rows=advice[key];
+    const block=document.createElement('details');
+    block.append(node('summary',label+' · '+(rows[0]?.title||'нет подбора')),node('p',rows.length?method:empty));
+    for(const [index,row] of rows.entries()){
+      if(index)block.append(node('strong',row.title));
+      block.append(node('p',row.why));
+    }
+    host.append(block);
+  }
+  if(advice.notes.length)host.append(node('p',advice.notes.join(' ')));
 }
