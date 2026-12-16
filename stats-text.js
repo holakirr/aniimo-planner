@@ -88,11 +88,69 @@ async function appearanceFrames(bitmap) {
   return [...lines,title,...patches];
 }
 
+// The four Personality axes have a fixed order. Only decode complete,
+// aligned blue/pink badges with white lettering on a dark tooltip.
+function personalityBands(bitmap) {
+  const ratio=bitmap.width/bitmap.height;
+  const wide=ratio>1.4 && ratio<2.5;
+  if(!wide && (ratio<.5 || ratio>1.25))return null;
+  const unit=wide ? bitmap.height*.41 : bitmap.width;
+  const canvas=document.createElement('canvas');
+  const w=canvas.width=240,h=canvas.height=wide?254:Math.round(240/ratio);
+  const ctx=canvas.getContext('2d');
+  ctx.drawImage(bitmap,wide?bitmap.width/2:0,wide?bitmap.height*.11:0,unit,unit*h/w,0,0,w,h);
+  const d=ctx.getImageData(0,0,w,h).data;
+  const bands=[];
+  for(let y=0;y<h;y++){
+    let left=-1,right=-1,blue=0,pink=0,light=0;
+    for(let x=wide?40:6;x<(wide?139:118);x++){
+      const i=(y*w+x)*4,r=d[i],g=d[i+1],b=d[i+2];
+      if(r>158 && g>158 && b>165)light++;
+      if(b>146 && b-r>38 && g-r>21 && b-g>10)blue++;
+      else if(r>148 && r-g>31 && b-g>9 && r-b>9)pink++;
+      else continue;
+      // Ignore detached colored icons to the left of the panel.
+      if(left<0 || x-right>16)left=x;
+      right=x;
+    }
+    const count=Math.max(blue,pink);
+    if(count<20 || Math.min(blue,pink)>8 || left>66 || right-left<30)continue;
+    const prev=bands.at(-1),isBlue=blue>pink;
+    if(prev && prev.isBlue===isBlue && y-prev.end<=5){
+      prev.end=y;
+      prev.light+=light;
+      prev.left=Math.min(prev.left,left);
+    }else bands.push({start:y,end:y,isBlue,left,light});
+  }
+  const rows=bands.filter(b=>b.end-b.start>=5 && b.end-b.start<23 && b.light>=5);
+  if(rows.length!==4 || rows[0].start<24 || rows[0].start>75)return null;
+  // There must also be a heading and a stat line under each badge.
+  function lettering(top,bottom) {
+    let bright=0,dark=0;
+    for(let y=top;y<Math.min(h,bottom);y++)for(let x=rows[0].left;x<195;x++){
+      const i=(y*w+x)*4;
+      if(d[i]>151 && d[i+1]>151 && d[i+2]>151)bright++;
+      if(d[i+2]<141 && d[i+1]<127 && d[i]<127)dark++;
+    }
+    return bright>14 && dark>bright;
+  }
+  if(!lettering(0,rows[0].start-3))return null;
+  for(let j=0;j<4;j++){
+    const row=rows[j],gap=j?row.start-rows[j-1].start:0;
+    if(Math.abs(row.left-rows[0].left)>10 || (j && (gap<29 || gap>96)))return null;
+    if(!lettering(row.end+2,row.end+19))return null;
+    const background=(Math.round((row.start+row.end)/2)*w+157)*4;
+    if(Math.max(d[background],d[background+1],d[background+2])>145)return null;
+  }
+  return rows.map(row=>row.isBlue);
+}
+
 export async function cardText(file,signal,review) {
   const bitmap=await createImageBitmap(file);
-  let frames;
+  let frames,bands;
   try {
     const {width:w,height:h}=bitmap;
+    bands=review?personalityBands(bitmap):null;
     frames=[];
     if(w/h>1.4 && w/h<2.5) {
       frames.push(await frame(bitmap,[w-h*.445,h*.166,h*.255,h*.072],7));
@@ -112,14 +170,14 @@ export async function cardText(file,signal,review) {
       stop=()=>reject(Error());
       signal.addEventListener('abort',stop,{once:true});
       timer=setTimeout(stop,45000);
-      const fallback=()=>first?resolve({first,second:[]}):stop();
+      const fallback=()=>first?resolve({first,bands,second:[]}):stop();
       worker.onerror=fallback;
       worker.onmessage=({data})=>{
         if(!Array.isArray(data))return fallback();
         if(!review)return resolve(data);
-        if(first)return resolve({first,second:data});
+        if(first)return resolve({first,bands,second:data});
         first=data;
-        const retry=review(first);
+        const retry=review(first,bands);
         if(!retry.length)return fallback();
         clearTimeout(timer);
         timer=setTimeout(fallback,12000);

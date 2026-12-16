@@ -82,7 +82,20 @@ function tagLabels(words) {
   return found;
 }
 
-function reviewFields(words) {
+// Trait pairs in the displayed order, first pink then blue.
+const axes=[
+  ['Инстинктивность','Энергичность'],
+  ['Проворство','Практичность'],
+  ['Верность','Упорство'],
+  ['Игривость','Рассудительность']
+];
+function bandTraits(bands,read) {
+  if(!bands || bands.length!==axes.length)return null;
+  const decoded=axes.map(([pink,blue],i)=>bands[i]?blue:pink);
+  return read.every(name=>decoded.includes(name))?decoded:null;
+}
+
+function reviewFields(words,bands) {
   if(isPreview(words)){
     const cells=words.slice(9);
     return labels(cells).size ? [] : cells.map((_,i)=>9+i);
@@ -92,12 +105,13 @@ function reviewFields(words) {
     return other || tagLabels(words).size ? [] : [6,7];
   }
   const bonus=words[1]||'';
+  if(bands && bandTraits(bands,readTraits(bonus)))return [];
   return /\b(?:personality|talents)\b/i.test(bonus) && readTraits(bonus).length<4 ? [1] : [];
 }
 
 export async function readCard(image,signal,forms) {
   const [stats,result]=await Promise.all([scanStats(image),cardText(image,signal,reviewFields).catch(()=>null)]);
-  const {first:words=[],second=[]}=result||{};
+  const {first:words=[],second=[],bands}=result||{};
   const [heading='',bonus='',info='',caption='',menu='']=words;
   if(isPreview(words)){
     const variants=labels([...words.slice(9),...second.slice(9)]);
@@ -115,8 +129,9 @@ export async function readCard(image,signal,forms) {
     const merged=[...new Set([...talents,...readTraits(second[1])])];
     if(merged.length<=4)talents.splice(0,talents.length,...merged);
   }
+  const decoded=!tagRows(words) && bandTraits(bands,talents);
   const rarity=info.match(/(?:rarity|редкость)\s*[:·-]?\s*(common|sparkling|prismana|alpha|umbral|обычн[а-я]+|призматическ[а-я]+|альфа|сияющ[а-я]+)/iu);
-  return {stats,matches,talents,rarity:selected||rarity?.[1],textRead:Boolean(result)};
+  return {stats,matches,talents:decoded||talents,rarity:selected||rarity?.[1],textRead:Boolean(result)};
 }
 
 export function addTalents(existing,labels) {
