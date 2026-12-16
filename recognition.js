@@ -380,7 +380,7 @@ function screenshot(source, match) {
   return crop;
 }
 
-export function renderRecognition(root, {onResult}) {
+export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
   if (!document.querySelector('link[data-recognition-style]')) {
     const style = el('link');
     style.rel = 'stylesheet';
@@ -427,6 +427,15 @@ export function renderRecognition(root, {onResult}) {
   section.append(el('h2', 'Распознавание скриншотов'),
     el('p', 'До пяти снимков во всех категориях, до 50 в режиме «Анимо». Для склада выбери «Ресурсы». Оставь видимыми целые числа под значками. Повторы одного ресурса не суммируются. Снимки остаются в браузере.'),
     el('p', 'Для коллекции выбери «Анимо» и открой бокс с видимыми портретами. Загружай кадры по порядку. Повтор одного файла пропускаем. У карточек нет ID, поэтому проверь совпадения при прокрутке.'), form);
+  const accepted=el('details','','flow-accepted');
+  if(mode){
+    category.value=mode;
+    submit.hidden=true;
+    toolbar.remove();
+    section.replaceChildren(form);
+    review.after(accepted);
+    form.onsubmit=e=>e.preventDefault();
+  }
   root.replaceChildren(section);
 
   function addRow(match, source, type, number, group = []) {
@@ -445,6 +454,7 @@ export function renderRecognition(root, {onResult}) {
     const chooser = el('select');
     for (const [id, name] of Object.entries(types)) chooser.add(new Option(name, id));
     chooser.value = type;
+    if(mode)chooser.disabled=true;
     const choice = el('select');
     choice.required = true;
     const fields = el('div', '', 'recognition-fields');
@@ -571,6 +581,16 @@ export function renderRecognition(root, {onResult}) {
     chooser.onchange = () => choices();
     choice.onchange = drawFields;
     choices(match?.entry.id);
+    if(mode==='pets' && match){
+      if(existing.has(choice.value)){
+        row.prepend(el('strong','Такая форма уже есть. Отметь только новых анимо.'));
+        for(const input of selectedPets)input.checked=false;
+        if(selectedPets.length)selectedPets[0].onchange();
+        else choices();
+      }
+      if(!match.boxes || existing.has(match.entry.id) ||
+        match.boxes.some(b=>b.previous || !(b.margin>9)))row.dataset.check='true';
+    }
     const record = {entry, origins:()=>selectedPets.length
       ? match.boxes.filter((_,i)=>selectedPets[i].checked).map(box=>box.origin)
       : [null], count:()=>selectedPets.length ? selectedPets.filter(i=>i.checked).length : 1, values:() => Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, key==='level' && input.value==='' ? null : Number(input.value)]))};
@@ -584,7 +604,7 @@ export function renderRecognition(root, {onResult}) {
       if(match?.manual) match.trigger.disabled=false;
       submit.disabled = !rows.size;
     });
-    if(!match?.boxes) row.append(label('Категория', chooser));
+    if(!mode && !match?.boxes) row.append(label('Категория', chooser));
     row.append(label(match?.boxes?'Форма анимо':'Совпадение', choice), fields, remove);
     review.append(row);
     rows.add(record);
@@ -602,7 +622,7 @@ export function renderRecognition(root, {onResult}) {
       status.textContent = 'Можно выбрать до '+limit+' изображений по 20 МБ каждое.';
       return;
     }
-    if (rows.size && !window.confirm('Заменить текущие строки распознавания?')) return;
+    if (!mode && rows.size && !window.confirm('Заменить текущие строки распознавания?')) return;
     const id = ++request;
     const valid = () => id === request && section.isConnected;
     skipped.inert = review.inert = true;
@@ -724,6 +744,16 @@ export function renderRecognition(root, {onResult}) {
       const uncertain = [...review.querySelectorAll('.recognition-uncertain')];
       review.prepend(...review.querySelectorAll('.recognition-row:has(.box-pair)'));
       review.prepend(...uncertain);
+      if(mode){
+        const sure=el('div','','recognition-rows');
+        for(const row of [...review.children]){
+          if(!row.dataset.check && !row.querySelector('.box-pair,:invalid') &&
+             !row.classList.contains('recognition-uncertain'))sure.append(row);
+        }
+        accepted.hidden=!sure.children.length;
+        accepted.replaceChildren(el('summary','Остальные совпадения'),sure);
+        skipped.open=!skipped.hidden;
+      }
       const splitImages=images.filter(i=>i.split).map(i=>i.number);
       const unmatched=images.reduce((n,image)=>n+(image.unmatched||0),0);
       const portraits=images.flatMap(image=>image.picked).reduce((n,m)=>n+(m.boxes?.length||0),0);
@@ -736,6 +766,7 @@ export function renderRecognition(root, {onResult}) {
         (repeated ? ' Пропущено одинаковых снимков ' + repeated + '.' : '') +
         (empty.length ? ' Без совпадений — ' + empty.join(', ') + '.' : '') +
         (images.some(image => image.picked.reduce((n,m)=>n+(m.boxes?.length??1),0) >= maxMatches) ? ' Достигнут лимит в 60 значков на снимок. Выбери одну категорию или обрежь снимок.' : ''));
+      return true;
     } catch {
       update('Не удалось прочитать снимок ' + current + '. Замени его и повтори распознавание.' + (rows.size ? ' Прежние строки сохранены.' : ''));
     } finally {
@@ -747,9 +778,7 @@ export function renderRecognition(root, {onResult}) {
     }
   }
 
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (submit.disabled || !rows.size) return;
+  function collect() {
     const result = {pets:[], buildings:[], stock:{}};
     for (const row of rows) {
       if(!row.count()) continue;
@@ -769,10 +798,18 @@ export function renderRecognition(root, {onResult}) {
         result.stock[id] = values.quantity;
       }
     }
-    if(!result.pets.length && !result.buildings.length && !Object.keys(result.stock).length) {
+    if(!mode && !result.pets.length && !result.buildings.length && !Object.keys(result.stock).length) {
       status.textContent='Выбери хотя бы одну карточку.';
       return;
     }
+    return result;
+  }
+
+  if(!mode)form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled || !rows.size) return;
+    const result=collect();
+    if(!result)return;
     scan.disabled = add.disabled = submit.disabled = true;
     try {
       const applied = await onResult(result);
@@ -785,7 +822,7 @@ export function renderRecognition(root, {onResult}) {
     }
   };
 
-  loadCatalog().then(entries => {
+  const ready=loadCatalog().then(entries => {
     if (!root.contains(section)) return;
     catalog = entries;
     scan.disabled = add.disabled = false;
@@ -793,4 +830,22 @@ export function renderRecognition(root, {onResult}) {
   }).catch(() => {
     if (root.contains(section)) status.textContent = 'Не удалось загрузить справочники. Открой раздел заново.';
   });
+  if(mode)return {
+    async scan(files){
+      await ready;
+      if(!catalog || !section.isConnected)return false;
+      file.files=files;
+      return run();
+    },
+    read(report=false){
+      if(!form.checkValidity()){
+        if(report){
+          if(accepted.querySelector(':invalid'))accepted.open=true;
+          form.reportValidity();
+        }
+        return null;
+      }
+      return collect();
+    }
+  };
 }

@@ -102,7 +102,7 @@ export async function renderPlanPicks(panel,plan,jobs){
   renderPersonalAdvice(panel,records(),new Map(forms.map(form=>[form.id,form])),plan,jobs,branches);
 }
 
-export async function renderRoster(root) {
+function ensureRosterStyle(){
   if (!document.querySelector('link[data-roster-style]')) {
     const stylesheet = document.createElement('link');
     stylesheet.rel = 'stylesheet';
@@ -110,6 +110,16 @@ export async function renderRoster(root) {
     stylesheet.dataset.rosterStyle = '';
     document.head.append(stylesheet);
   }
+}
+
+export async function renderSuggestedTeam(host,plan,onTeam){
+  ensureRosterStyle();
+  const [{renderBattleTeam},forms]=await Promise.all([import('./battle-team.js'),catalog()]);
+  renderBattleTeam(host,records(),new Map(forms.map(form=>[form.id,form])),plan,undefined,onTeam);
+}
+
+export async function renderRoster(root) {
+  ensureRosterStyle();
   const mounted = h('section', undefined, 'roster');
   root.replaceChildren(mounted);
   mounted.setAttribute('aria-label', 'Анимо');

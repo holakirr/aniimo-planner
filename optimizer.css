@@ -526,3 +526,14 @@ button.cm-move {
   .opt-form:has(.opt-rates[open]) {max-height: none}
   .opt-form:has(.opt-rates[open]) .opt-results {overflow: visible}
 }
+.personal-report .opt-fields {display:none}
+.personal-report .battle-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.personal-report .battle-heading {flex-wrap:wrap}
+.personal-report .battle-team select {max-width:100%;min-width:0}
+.personal-report .battle-team label {min-width:0;max-width:100%;grid-template-columns:minmax(0,1fr)}
+.personal-report .opt-results>details>summary {font-size:1rem}
+.personal-report .opt-actions:not(:has(>button:not([hidden]))) {display:none}
+.personal-report .battle-team>.roster-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
+.flow-overview {padding:.8rem;background:#fff2cf;border-radius:12px;margin-bottom:1rem}
+.flow-overview p:last-child {margin:0}
+.flow-overview:empty {display:none}

@@ -1,7 +1,7 @@
 import {supplierGuard,compareSupply} from './optimize-supply.js';
 import {renderCompareMaps} from './compare-map.js';
 import {getJobs} from './staffing.js';
-import {renderPlanPicks,getOwnedAniimo,getCatalogCandidates,getBaseCandidates} from './roster.js';
+import {renderSuggestedTeam,renderPlanPicks,getOwnedAniimo,getCatalogCandidates,getBaseCandidates} from './roster.js';
 import {hasWorkTalent} from './roster-recommendations.js';
 import {limits} from './crew.js';
 import {rates,rateInput,hourlyReport,hourly,deliveryAdvice,compareOutput} from './analytics-flow.js';
@@ -232,7 +232,7 @@ export function openOptimizer(plan,context,commit){
   const dialog=node('dialog',undefined,'opt-dialog');
   dialog.setAttribute('aria-labelledby','opt-title');
   const form=node('form',undefined,'opt-form'),header=node('header',undefined,'opt-header');
-  const title=node('h2','Оптимизировать базу');title.id='opt-title';
+  const title=node('h2',context.report?'Твой план · RV '+plan.rv:'Оптимизировать базу');title.id='opt-title';
   const close=()=>dialog.close();
   header.append(title,button('Закрыть',close));
   const fields=node('div',undefined,'opt-fields'),results=node('div',undefined,'opt-results');
@@ -260,6 +260,11 @@ export function openOptimizer(plan,context,commit){
   save.hidden=true;run.disabled=true;
   actions.append(button('Отмена',close),run,save);
   results.setAttribute('aria-live','polite');
+  if(context.report){
+    dialog.classList.add('personal-report');
+    actions.firstChild.remove();
+    run.textContent='Пересчитать';
+  }
   form.append(header,fields,results,actions);
   form.onsubmit=e=>e.preventDefault();
   dialog.append(form);document.body.append(dialog);
@@ -289,7 +294,7 @@ export function openOptimizer(plan,context,commit){
   goal.onchange=product.onchange=speed.oninput=delivery.oninput=reset;
   function fail(text){results.replaceChildren(node('p',text));save.hidden=true;run.hidden=false;}
   async function prepare(){
-    if(!plan.items.length){loadError='Добавь постройки или выбери шаблон RV.';reset();return;}
+    if(!plan.items.length && !context.report){loadError='Добавь постройки или выбери шаблон RV.';reset();return;}
     results.textContent='Загружаем справочники…';
     try{
       const owned=getOwnedAniimo(),demo=!owned.length;
@@ -309,6 +314,47 @@ export function openOptimizer(plan,context,commit){
       if(context.initialGoal && goal.value===context.initialGoal && dialog.open)await calculate();
     }catch{loadError='Не удалось загрузить данные для этой цели. Проверь соединение и открой расчёт заново.';reset();}
   }
+  async function report(next,message){
+    const layout=node('details');
+    layout.append(node('summary','Расстановка, рецепты и работники'),...Array.from(results.childNodes));
+    const production=node('details'),steps=node('div');
+    production.append(node('summary',ctx.progress.levels[plan.rv+1]?'Производство для RV '+(plan.rv+1):'Развитие RV'),steps);
+    const overview=node('div',undefined,'flow-overview');
+    const fighters=node('details'),team=node('div');
+    fighters.append(node('summary','Боевой отряд'),team);
+    if(!ctx.demo){
+      const teamHint=node('p','Меняй противника, чтобы пересобрать отряд. Уровни и таланты можно уточнить по скриншотам карточек в «Анимо».');
+      fighters.append(teamHint);
+    }
+    const picks=node('details'),panel=node('div',undefined,'personal-picks');
+    picks.append(node('summary','Кого развивать и назначить на базу'),panel);
+    results.append(node('h3',plan.example?'Пример расстановки · RV '+plan.rv:'База · RV '+plan.rv),node('p',message),overview,production,fighters,layout,picks);
+    if(ctx.demo){
+      const link=node('a','Добавить анимо из бокса');link.href='#plan';
+      team.append(link);picks.remove();
+    }else{
+      try{
+        const summary=node('p');
+        overview.append(summary);
+        await renderSuggestedTeam(team,next,names=>{
+          summary.textContent=names.length?'В отряд · '+names.join(', '):'Для отряда нет доступных кандидатов.';
+        });
+      }catch{team.textContent='Не удалось подобрать отряд. Проверь коллекцию.';}
+      try{await renderPlanPicks(panel,next,ctx.jobs);}catch{panel.textContent='Проверь данные в разделе «Анимо».';}
+    }
+    try{
+      const {renderRVProduction}=await import('./rv-production.js');
+      const step=await renderRVProduction(steps,{plan:next,data:ctx.progress,catalog:ctx.catalog});
+      if(step){
+        const needs=Object.entries(step.level.needs).flatMap(([id,n])=>{
+          const missing=n-(step.before[id]||0);
+          return missing>0?[ctx.progress.items[id].name+' × '+missing.toLocaleString('ru-RU')]:[];
+        });
+        overview.prepend(node('p',needs.length?'До RV '+step.rv+' не хватает · '+needs.join(', '):'Запасы для следующего RV собраны. Проверь условия повышения.'));
+      }
+    }catch{steps.textContent='Проверь данные в разделе «Развитие».';}
+    if(stamp!==version())throw Error('Коллекция или склад изменились. Открой план заново.');
+  }
   async function calculate(){
     if(goal.disabled||!dialog.open)return;
     if(['grid','storage'].includes(goal.value)){
@@ -323,6 +369,11 @@ export function openOptimizer(plan,context,commit){
     run.disabled=goal.disabled=product.disabled=speed.disabled=delivery.disabled=true;
     results.textContent='Сравниваем варианты…';
     try{
+      if(context.report && !plan.items.length){
+        results.textContent='Выбери шаблон RV или добавь постройки на карту.';
+        await report(plan,'Карта пустая. В расчёте указаны необходимые постройки.');
+        run.hidden=true;return;
+      }
       proposal=await optimize(plan,{...ctx,...rates,goal:goal.value,product:goal.value==='product'?product.value:''});
       const {metrics,notes,moves,recipes,team}=proposal;
       const changed=moves.length+recipes.length+team.length;
@@ -344,7 +395,9 @@ export function openOptimizer(plan,context,commit){
       section(results,'Состав',team,team.length<5);
       section(results,'Обоснование',notes,true);
       results.append(node('p','Это оценка по справочникам. Реальные простои и сезонные бонусы могут изменить результат. Меняется только локальный черновик.'));
-      if(goal.value==='rv'){
+      if(context.report){
+        await report(proposal.next,changed?'Предложено изменений · '+changed+'. Производство и отряд рассчитаны для этого варианта. Сохранение обновит только черновик базы.':'Расстановка сохранена без изменений. Расчёт по текущему плану.');
+      }else if(goal.value==='rv'){
         const production=node('section');
         results.append(production);
         try{

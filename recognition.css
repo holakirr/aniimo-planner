@@ -61,3 +61,30 @@
 .card-reader div:empty {display:none}
 .personal-picks details a {display:inline-block;margin-bottom:.75rem;color:var(--green);font-weight:650}
 .personal-picks details strong {display:block}
+.quick-plan,.flow-review,.flow-files,.flow-files>div {display:grid;gap:1rem;grid-template-columns:minmax(0,1fr)}
+.flow-files {grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));margin:1rem 0}
+.flow-files>div {align-content:start;background:#f1f6eb;border-radius:14px;padding:1rem;gap:.6rem}
+.flow-files label {font-weight:700;min-width:0}
+.flow-files input {display:block;width:100%;margin-top:.6rem;font-weight:400}
+.flow-files button {justify-self:start}
+.flow-files small {font-size:.9rem;color:var(--muted)}
+.flow-review {scroll-margin-top:6rem}
+.flow-review h2,.flow-review h3,.flow-warning {margin:0}
+.flow-buttons {display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.quick-plan [hidden],.flow-warning:empty,.flow-review:empty {display:none!important}
+.flow-warning {background:#fff1ce;border-radius:.75rem;padding:.85rem}
+.flow-accepted summary,.flow-review .stock-skipped summary {cursor:pointer;font-weight:700;margin-bottom:.75rem}
+.quick-plan .recognition form {grid-template-columns:minmax(0,1fr)}
+
+.quick-plan .flow-files label {position:relative;display:grid;grid-template-columns:52px minmax(0,1fr);align-items:center;gap:.45rem .8rem;cursor:pointer}
+.flow-files label img {grid-row:span 2;width:52px;height:60px;object-fit:contain}
+.flow-files label input[type=file] {position:absolute;width:1px;height:1px;opacity:0;padding:0;pointer-events:none}
+.flow-files label:focus-within {outline:3px solid #ae6a14;border-radius:6px;outline-offset:4px}
+.flow-files label span {font-weight:600;color:var(--green);font-size:.92rem;text-decoration:underline}
+.quick-plan .flow-files>div:last-child {background:#fff1d9}
+.quick-plan .flow-files>div {border:1px solid #0001}
+.quick-plan .flow-files>div:has(label:hover) {border-color:var(--green)}
+.quick-plan .flow-review h3 {margin-bottom:.55rem}
+.quick-plan .flow-review .recognition-row select {max-width:100%;width:100%}
+.quick-plan .flow-review .recognition-row label {min-width:0}
+.quick-plan .recognition-status {font-size:.94rem}

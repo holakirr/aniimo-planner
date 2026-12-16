@@ -221,7 +221,7 @@ function persist(raw,next) {
     throw Error('Браузер не смог сохранить данные. Проверь свободное место.');
   }
 }
-export async function renderSync(root) {
+export async function renderSync(root,quick=false) {
   const evolution=fetch('./evolution.json').then(r=>r.ok?r.json():null).catch(()=>null);
   const [catalog,forms,progress,jobs]=await Promise.all(['buildings','pets','progression','staffing'].map(async name=>{
     const r=await fetch('./'+name+'.json');
@@ -230,6 +230,20 @@ export async function renderSync(root) {
   }));
   const branches=await evolution;
   const ctx={jobs,recipes:catalog.recipes,materials:progress.items,buildings:new Map(catalog.buildings.map(b=>[b.id,b])),forms:new Map(forms.map(p=>[p.id,p]))};
+  if(quick===true){
+    const {quickPlan}=await import('./quick-plan.js');
+    return quickPlan(root,{plan:getBasePlan(),read,save:async(data,raw)=>{
+      const commit=()=>{
+        check(root.isConnected,'Импорт закрыт.');
+        const {next}=prepare(data,true,ctx,raw,false);
+        persist(raw,next);
+        window.dispatchEvent(new CustomEvent('aniimo:collection-change'));
+        window.dispatchEvent(new CustomEvent('aniimo-base-change'));
+      };
+      if(navigator.locks)await navigator.locks.request(keys[0],commit);
+      else commit();
+    }});
+  }
   const page=el('div','','an-page'),upload=panel('Файл JSON'),screen=el('section','','an-panel'),preview=panel('Сверка');
   preview.hidden=true;
   const file=el('input');
@@ -431,7 +445,9 @@ export async function renderSync(root) {
     }));
   const imports=el('div','','sync-imports');
   imports.append(upload,codes);
-  page.append(imports,preview,screen);
+  const quickLink=el('a','Собрать план по скриншотам бокса и склада →');
+  quickLink.href='#plan';
+  page.append(quickLink,imports,preview,screen);
   root.replaceChildren(page);
   renderRecognition(screen,{onResult:result=>{
     revision++;

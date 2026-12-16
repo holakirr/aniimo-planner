@@ -175,7 +175,7 @@ export function rolePicks(pets,catalog,plan,{preliminary=false}={}) {
   return picks;
 }
 
-export function renderBattleTeam(host,pets,catalog,plan,reserve) {
+export function renderBattleTeam(host,pets,catalog,plan,reserve,onTeam) {
   const {rows,home,unavailable,unknown}=rankFighters(pets,catalog,plan);
   const task=selector('Задача',Object.keys(tasks).map(t=>[t,t]));
   const source=selector('Кого рассматривать',[['all','Все доступные'],['reserve','Только для боя']]);
@@ -242,7 +242,9 @@ export function renderBattleTeam(host,pets,catalog,plan,reserve) {
     if (omitted.size) actions.append(undo);
     const status=node('p',null,'muted');
     status.setAttribute('role','status');
-    if (ids.length) {
+    if (!reserve && used.size) {
+      status.textContent='Предварительный отряд. Для сохранения резерва открой «Анимо» → «Боевой отряд».';
+    } else if (ids.length) {
       const save=node('button','Добавить в боевой резерв ('+ids.length+')','primary');
       save.type='button';
       status.textContent='Выбранные анимо без метки получат «Для боя» и не попадут в подбор на базу. Игровой отряд и прежние метки сохранятся.';
@@ -264,6 +266,7 @@ export function renderBattleTeam(host,pets,catalog,plan,reserve) {
     } else if (used.size) status.textContent='Все выбранные анимо уже отмечены для боя.';
     if (!pool.length) status.textContent='Нет доступных кандидатов. Проверь фильтр и назначения на базу.';
     result.replaceChildren(grid,actions,status);
+    onTeam?.(team.map(row=>row.pet.name));
   }
   function reset() { omitted.clear(); draw(); }
   task.select.onchange=opponent.select.onchange=source.select.onchange=reset;

@@ -115,7 +115,7 @@ export function positionIssue(item, all, buildings) {
 }
 function qty(list) {return list.map(([name,n])=>name+' × '+n).join(', ');}
 const snap=n=>Math.round(n*4)/4;
-export async function renderBase(root,{facilityId,optimizeRV}={}) {
+export async function renderBase(root,{facilityId,optimizeRV,personal}={}) {
   const [catalog,jobs]=await Promise.all([loadCatalog(),getJobs()]), buildings=new Map(catalog.buildings.map(b=>[b.id,b])), recipes=catalog.recipes;
   let plan=getBasePlan(), selected, filter='', query='', full=Boolean(plan.audit && !facilityId), center={x:0,z:0};
   const validItems=items=>items.filter(item=>dimensions(item,buildings) && Number.isFinite(item.x) && Number.isFinite(item.z));
@@ -566,10 +566,10 @@ export async function renderBase(root,{facilityId,optimizeRV}={}) {
       const initial=storedPlan;
       templatePicker(plan.rv,catalog,(rv,items)=>replaceLayout(rv,items,initial)?'':note.textContent);
     });
-    function startOptimizer(initialGoal){
+    function startOptimizer(initialGoal,report=false){
       const initial=storedPlan;
       if(initial!==readDraft()){refreshVisiblePlan();message('План обновился. Открой оптимизацию заново.');return;}
-      openOptimizer(structuredClone(plan),{catalog,buildings,initialGoal,
+      openOptimizer(structuredClone(plan),{catalog,buildings,initialGoal,report,
         specialize:goal=>{
           if(!root.isConnected||storedPlan!==initial||readDraft()!==initial){
             message('План изменился. Открой оптимизацию заново.');return;
@@ -618,6 +618,10 @@ export async function renderBase(root,{facilityId,optimizeRV}={}) {
     const level=el('div','bp-level');
     level.append(rv,summary);
     bar.append(level,templates,steps,analytics,optimizeButton);
+    if(personal && root.isConnected){
+      personal=false;
+      startOptimizer(plan.rv<crewLimits.length?'rv':'balanced',true);
+    }
     if(optimizeRV && root.isConnected){
       optimizeRV=false;
       startOptimizer(plan.rv<crewLimits.length && plan.items.length?'rv':undefined);

@@ -22,6 +22,11 @@ const routes = {
     description: 'Собери свою коллекцию и выбери, кого оставить для боя и кому поручить работу на базе.',
     load: () => import('./roster.js').then(module => module.renderRoster)
   },
+  plan: {
+    title: 'План по скриншотам',
+    description: 'Загрузи бокс и склад, проверь совпадения и получи план развития базы и боевой отряд.',
+    load: () => import('./sync.js').then(module => root=>module.renderSync(root,true))
+  },
   sync: {
     title: 'Импорт данных',
     description: 'Загрузи файл, вставь код схемы или распознай скриншот. До сохранения можно проверить изменения. Всё обрабатывается в браузере.',
@@ -49,7 +54,7 @@ async function openView() {
   document.querySelector('.advice-trigger')?.remove();
   document.querySelector('#file-actions').replaceChildren();
   document.body.dataset.view=key;
-  document.querySelector('#files summary').classList.toggle('current',key==='sync');
+  document.querySelector('#files summary').classList.toggle('current',key==='sync'||key==='plan');
   const root = document.createElement('section');
   root.setAttribute('aria-labelledby', 'page-title');
   const view = document.querySelector('#view');
@@ -65,7 +70,7 @@ async function openView() {
   }
   try {
     const render = await route.load();
-    if (root === activeView) await render(root, {optimizeRV: params.get('optimize')==='rv', productName: params.get('product') || undefined, facilityId: params.get('facility') || undefined, recipeId: params.get('recipe') || undefined, rv: params.get('rv') || undefined, targetRV:params.get('target') || undefined});
+    if (root === activeView) await render(root, {personal: params.get('optimize')==='personal', optimizeRV: params.get('optimize')==='rv', productName: params.get('product') || undefined, facilityId: params.get('facility') || undefined, recipeId: params.get('recipe') || undefined, rv: params.get('rv') || undefined, targetRV:params.get('target') || undefined});
   } catch (error) {
     if (root === activeView) {
       root.textContent = 'Не удалось открыть раздел. Обнови страницу, чтобы повторить загрузку.';

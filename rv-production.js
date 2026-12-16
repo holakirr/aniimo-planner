@@ -46,4 +46,5 @@ export async function renderRVProduction(host, {plan, data, catalog} = {}) {
   link.textContent = 'Уточнить запасы и отметить выполненные условия';
   note.append(link);
   host.querySelector('.pg-step-total').after(note);
+  return step;
 }
