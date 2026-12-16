@@ -124,12 +124,16 @@ export async function readCard(image,signal,forms) {
   if(look)return {stats:{},matches:[],talents:[],look,textRead:true};
   const names=new Set((heading+' '+info).toLowerCase().split(/[^\p{L}]+/u));
   const matches=forms.filter(p=>[p.en,p.name].some(n=>n?.length>=4 && names.has(n.toLowerCase())));
-  const talents=/personality|характер|талант|talents/i.test(bonus) ? readTraits(bonus) : [];
-  if(second[1]){
-    const merged=[...new Set([...talents,...readTraits(second[1])])];
-    if(merged.length<=4)talents.splice(0,talents.length,...merged);
+  // Even with a garbled heading, a readable trait can contradict the colors.
+  // Compare both passes before filtering which OCR results we may display.
+  const primary=readTraits(bonus);
+  const retry=second[1]?readTraits(second[1]):[];
+  const decoded=!tagRows(words) && bandTraits(bands,[...primary,...retry]);
+  let talents=/personality|характер|талант|talents/i.test(bonus) ? primary : [];
+  if(retry.length){
+    const merged=[...new Set([...talents,...retry])];
+    if(merged.length<=4)talents=merged;
   }
-  const decoded=!tagRows(words) && bandTraits(bands,talents);
   const rarity=info.match(/(?:rarity|редкость)\s*[:·-]?\s*(common|sparkling|prismana|alpha|umbral|обычн[а-я]+|призматическ[а-я]+|альфа|сияющ[а-я]+)/iu);
   return {stats,matches,talents:decoded||talents,rarity:selected||rarity?.[1],textRead:Boolean(result)};
 }
