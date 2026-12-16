@@ -202,7 +202,7 @@ function slotMatches(source,strip,references) {
   return [...best.values()].sort((a,b)=>a.score-b.score);
 }
 
-async function recognize(file, catalog, category, valid, update) {
+async function recognize(file, catalog, category, valid, update, framesSeen) {
   const bitmap = await createImageBitmap(file);
   let source;
   try {
@@ -210,6 +210,14 @@ async function recognize(file, catalog, category, valid, update) {
     source = imageData(bitmap, Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
   } finally { bitmap.close(); }
 
+  // The same screenshot can have different file metadata. For box batches
+  // also compare every pixel of the frame used by the matcher.
+  if(framesSeen) {
+    const hash=await crypto.subtle.digest('SHA-256',source.data);
+    const key=source.width+'x'+source.height+':'+new Uint8Array(hash).join('.');
+    if(framesSeen.has(key))return {duplicate:true};
+    framesSeen.add(key);
+  }
   const boxes=category==='buildings' ? [] : boxPortraits(source).slice(0,maxMatches);
   const {slots,split}=(!category || category==='stock') ? inventorySlots(source) : {slots:[],split:false};
   if(boxes.length && category==='stock' && !slots.length) return {source,picked:[]};
@@ -605,6 +613,7 @@ export function renderRecognition(root, {onResult}) {
     try {
       const images = [], seen = new Set(), previews = document.createDocumentFragment();
       const frames=[];
+      const framesSeen=category.value==='pets' && selected.length>1 ? new Set() : null;
       let count = 0, repeated = 0, possible = 0;
       for (const [index, image] of selected.entries()) {
         const number = index + 1;
@@ -616,8 +625,9 @@ export function renderRecognition(root, {onResult}) {
           if (seen.has(key)) { repeated++; continue; }
           seen.add(key);
         }
-        const result = await recognize(image, catalog, category.value, valid, progress);
+        const result = await recognize(image, catalog, category.value, valid, progress, framesSeen);
         if (!result || !valid()) return;
+        if(result.duplicate){repeated++;continue;}
         const full = canvas(result.source.width, result.source.height);
         full.getContext('2d').putImageData(result.source, 0, 0);
         const found=result.picked.reduce((n,m)=>n+(m.boxes?.length??1),0);
@@ -723,7 +733,7 @@ export function renderRecognition(root, {onResult}) {
         (groups.size ? ' Ресурсов — ' + groups.size + '. Требуют ввода — ' + uncertain.length + '.' : '') +
         (splitImages.length ? ' Склад справа, рюкзак слева пропущен. Снимки — '+splitImages.join(', ')+'.' : '') +
         (unmatched ? ' Проверь пропущенные ячейки на снимках — ' + unmatched + '.' : '') +
-        (repeated ? ' Пропущено одинаковых файлов ' + repeated + '.' : '') +
+        (repeated ? ' Пропущено одинаковых снимков ' + repeated + '.' : '') +
         (empty.length ? ' Без совпадений — ' + empty.join(', ') + '.' : '') +
         (images.some(image => image.picked.reduce((n,m)=>n+(m.boxes?.length??1),0) >= maxMatches) ? ' Достигнут лимит в 60 значков на снимок. Выбери одну категорию или обрежь снимок.' : ''));
     } catch {

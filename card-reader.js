@@ -2,6 +2,10 @@ import {scanStats} from './stats-scan.js';
 import {cardText} from './stats-text.js';
 
 const traits=[
+  [/instinctive|инстинктивность/iu,'Инстинктивность'],
+  [/nimble|проворство/iu,'Проворство'],
+  [/judicious|рассудительность/iu,'Рассудительность'],
+  [/tenacious|упорство/iu,'Упорство'],
   [/energetic|энергичность/iu,'Энергичность'],
   [/practical|практичность/iu,'Практичность'],
   [/faithful|верность/iu,'Верность'],

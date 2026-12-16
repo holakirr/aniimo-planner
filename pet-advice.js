@@ -129,35 +129,52 @@ function development(current,forms,available,notes){
   return leaders.sort((a,b)=>b.gain-a.gain).slice(0,3).map(row=>row.item);
 }
 
-function specialists(pool,forms,plan){
-  const skills=new Set();
-  for(const form of forms.values())if(form.kind)for(const skill of Object.keys(form.jobs||{}))skills.add(skill);
-  const planned=new Set((Array.isArray(plan.items) ? plan.items : []).map(item=>String(item?.buildingId)));
+function specialists(pool,forms,plan,staffing,notes){
+  const needs=new Map();
+  function requireSkill(skill,minimum,buildingId,task){
+    const key=[skill,minimum,buildingId].join('/');
+    if(!needs.has(key))needs.set(key,{skill,minimum,buildingId,task});
+  }
+  for(const item of Array.isArray(plan.items)?plan.items:[]){
+    for(const id of staffing?.recipes?.[item?.recipeId]||[]){
+      const [task,skill,minimum]=staffing.tasks?.[id]||[];
+      if(skill && Number.isInteger(minimum))requireSkill(skill,minimum,String(item.buildingId),task);
+    }
+  }
+  if(needs.size){
+    requireSkill('Переноска',1,'','Доставка на склад');
+    if(plan.example)notes.push('Показаны специалисты для рецептов демонстрационной базы.');
+  }else{
+    notes.push('Нет данных о работах по рецептам. Показаны специалисты по навыкам коллекции.');
+    for(const form of forms.values())if(form.kind)
+      for(const skill of Object.keys(form.jobs||{}))requireSkill(skill,1,'','');
+  }
   const jobs=[];
-  for(const skill of skills){
-    const context=workTalentContexts(skill)[0];
-    const [building,talent,,buildingId]=context||[];
+  for(const {skill,minimum,buildingId,task} of needs.values()){
+    const context=workTalentContexts(skill).find(row=>row[3]===buildingId || !task);
+    const [building,talent]=context||[];
     const rows=[];
     for(const pet of pool){
       const rank=pet.work?.[skill];
-      if(!Number.isInteger(rank)||rank<1||rank>10)continue;
+      if(!Number.isInteger(rank)||rank<minimum||rank>10)continue;
       const bonus=Boolean(talent && (localCard(pet) ? hasWorkTalent(pet,talent) :
         Array.isArray(pet.talentDetails) && pet.talentDetails.some(t=>t?.known===true && t.name===talent)));
       rows.push({pet,rank,bonus});
     }
     if(!rows.length)continue;
     rows.sort((a,b)=>b.rank-a.rank || Number(b.bonus)-Number(a.bonus) || a.pet.id.localeCompare(b.pet.id));
-    jobs.push({skill,building,talent,rows,inPlan:planned.has(buildingId)});
+    jobs.push({skill,building,talent,rows,minimum,task});
   }
   // Fill scarce skills first so a versatile worker is never proposed twice.
-  jobs.sort((a,b)=>Number(b.inPlan)-Number(a.inPlan) || a.rows.length-b.rows.length);
+  jobs.sort((a,b)=>a.rows.length-b.rows.length || b.minimum-a.minimum);
   const used=new Set(),base=[];
-  for(const {skill,building,talent,rows} of jobs){
+  for(const {skill,building,talent,rows,minimum,task} of jobs){
     const [first,other]=rows.filter(row=>!used.has(row.pet.id));
     if(!first)continue;
     const {pet,rank,bonus}=first;
     used.add(pet.id);
     const why=[];
+    if(task)why.push(task+' · нужен навык «'+skill+'» от '+minimum+'.');
     if(building)why.push(building+(bonus?' · '+talent+' +20%.':'.'));
     if(localCard(pet))why.push('Ранг по справочнику формы. Проверь доступность в игре.');
     if(other){
@@ -171,7 +188,7 @@ function specialists(pool,forms,plan){
   return base;
 }
 
-export function personalAdvice(pets,forms,plan){
+export function personalAdvice(pets,forms,plan,staffing){
   const result={battle:[],develop:[],base:[],notes:[]};
   const {notes}=result;
   const ids=new Set();
@@ -203,7 +220,7 @@ export function personalAdvice(pets,forms,plan){
     const pet=byId.get(id);
     if(pet.level && knownTotal(pet)!==null)keep.add(id);
   }
-  result.base=specialists(available.filter(p=>free(p)&&!keep.has(p.id)),forms,plan);
+  result.base=specialists(available.filter(p=>free(p)&&!keep.has(p.id)),forms,plan,staffing,notes);
   if(available.some(localCard))notes.push('Для локальных карточек проверь назначение в игре. Метка «Для боя» исключает анимо из подбора на базу.');
   if(current.length<pets.length)notes.push('Вне последнего снимка · '+(pets.length-current.length)+'.');
   if(available.length<current.length)notes.push('Заняты или доступность не подтверждена · '+(current.length-available.length)+'.');
@@ -212,8 +229,8 @@ export function personalAdvice(pets,forms,plan){
   return result;
 }
 
-export function renderPersonalAdvice(host,pets,forms,plan){
-  const advice=personalAdvice(pets,forms,plan);
+export function renderPersonalAdvice(host,pets,forms,plan,staffing){
+  const advice=personalAdvice(pets,forms,plan,staffing);
   function node(tag,text){
     const el=document.createElement(tag);
     el.textContent=text;
@@ -224,7 +241,7 @@ export function renderPersonalAdvice(host,pets,forms,plan){
   for(const [key,label,method,empty] of [
     ['battle','Для боя','По одному кандидату на роль. Сначала сравниваем уровень, затем подходящие таланты, личный параметр и показатель формы. Это ориентир без учёта противника.','Нет доступных кандидатов с известной ролью.'],
     ['develop','Кого развивать','Сравниваем сумму параметров внутри формы. Выше в списке те, кто сильнее опережает ближайшего дубля. Характер и эффекты талантов в сумму не входят.','Нет доступных дублей с подтверждённым преимуществом по сумме параметров.'],
-    ['base','Для базы','Сначала подбираем специалистов для построек плана, затем для работ с наименьшим числом кандидатов. При равном ранге учитываем рабочий талант. Боевой резерв, кандидаты на развитие и бойцы с известным уровнем и шестью параметрами исключены. Проверь требования рецепта.','Нет свободных специалистов. Проверь метки «Для боя» и план базы.']
+    ['base','Для базы','Сначала подбираем специалистов для работ, где меньше всего кандидатов. При равном ранге учитываем рабочий талант. Боевой резерв, кандидаты на развитие и бойцы с известным уровнем и шестью параметрами исключены. Проверь требования рецепта.','Нет свободных специалистов. Проверь метки «Для боя» и план базы.']
   ]){
     const rows=advice[key];
     const block=document.createElement('details');

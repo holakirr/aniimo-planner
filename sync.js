@@ -367,7 +367,7 @@ export async function renderSync(root) {
           if(next[0] && next[0]!==raw[0]){
             const suggestions=el('div','','personal-picks');
             preview.append(suggestions);
-            try {renderPersonalAdvice(suggestions,JSON.parse(next[0]),ctx.forms,getBasePlan());}
+            try {renderPersonalAdvice(suggestions,JSON.parse(next[0]),ctx.forms,getBasePlan(),ctx.jobs);}
             catch {suggestions.textContent='Открой коллекцию, чтобы пересчитать рекомендации.';}
             preview.append(el('p','Чтобы уточнить подбор, открой «Анимо», нажми «Изменить» на нужной карточке и загрузи её скриншот.'));
           }
