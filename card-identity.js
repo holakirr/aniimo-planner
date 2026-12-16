@@ -79,19 +79,25 @@ function distance(a,b){
 }
 
 function species(forms,heading,info,allowApproximate){
-  const tokens=text=>text.toLowerCase().split(/[^\p{L}]+/u).filter(s=>s.length>=3);
+  const normalizeName=text=>text.toLowerCase().replace(/[^\p{L}]+/gu,' ').trim();
+  const tokens=text=>normalizeName(text).split(' ').filter(s=>s.length>=3);
   const names=new Map();
   for(const form of forms){
     for(const n of [form.name,form.en,form.en==='Irisal'?'Irisalis':null]){
-      if(n)names.set(n.toLowerCase(),form.en||form.name);
+      if(n)names.set(normalizeName(n),form.en||form.name);
     }
   }
   const title=tokens(heading);
   const exact=new Set([...title,...tokens(info)].map(t=>names.get(t)).filter(Boolean));
+  // Keep the words of a compound name together within one OCR line.
+  const lines=[heading,info].flatMap(text=>text.split('\n')).map(line=>' '+normalizeName(line)+' ');
+  for(const [key,name] of names){
+    if(key.includes(' ') && lines.some(line=>line.includes(' '+key+' ')))exact.add(name);
+  }
   if(exact.size || !allowApproximate)return exact;
   // A pencil or gender icon may merge with the last letter. Outside
   // the title only accept a complete name plus one trailing glyph.
-  const keys=[...names.keys()].filter(key=>key.length>=6);
+  const keys=[...names.keys()].filter(key=>key.length>=6 && !key.includes(' '));
   const joined=tokens(info).filter(t=>t.length>=7 && names.has(t.slice(0,-1)));
   for(const token of joined)exact.add(names.get(token.slice(0,-1)));
   if(exact.size)return exact;
