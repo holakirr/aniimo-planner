@@ -131,7 +131,12 @@ export async function identifyCard(file,forms,heading,info){
       const match=await activePortrait(image,forms);
       return match && compatible(match)?[match]:[];
     }
-    if(label)return options.filter(compatible);
+    if(label){
+      const labeled=options.filter(compatible);
+      if(!labeled.length || options.length===1 || w/h<1.4 || w/h>2.5 || h<350)return labeled;
+      const portrait=await activePortrait(image,options);
+      return portrait && !labeled.includes(portrait)?[]:labeled;
+    }
     const paired=pair?options.filter(f=>pair.every(el=>f.elements?.includes(el))):[];
     if(kind && kind!=='forest'){
       const marked=options.filter(f=>f.kind===kind);
