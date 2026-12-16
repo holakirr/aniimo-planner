@@ -18,22 +18,54 @@ function frame(bitmap,rect,mode,invert=false) {
   }));
 }
 
+// Look for the dark tooltip by its top and side edges. Reading its heading
+// separately from the description keeps a mention of a style out of the card.
+function tagPanel(pixels,width) {
+  const panel=(x,y)=>{
+    if(y<0 || x<0 || x>=width)return false;
+    const i=4*(y*width+x),r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+    return r>=44 && r<=81 && Math.abs(r-g)<=9 && b-r>=10 && b-r<=28;
+  };
+  let best=null,score=0;
+  for(const w of [80,96,108])for(let x=1;x<width-w;x++)for(let y=1;y<=80;y++){
+    if(!panel(x+5,y+3)||!panel(x+22,y+3)||!panel(x+w-9,y+3)||!panel(x+w-10,y+16))continue;
+    let points=0;
+    for(let d=5;d<w-4;d+=3)points+=Number(panel(x+d,y+2))-Number(panel(x+d,y-2));
+    for(let d=5;d<39;d+=2){
+      points+=Number(panel(x+2,y+d))-Number(panel(x-2,y+d));
+      points+=Number(panel(x+w-3,y+d))-Number(panel(x+w+1,y+d));
+    }
+    const ratio=points/(34+Math.ceil((w-9)/3));
+    if(ratio<=0.48)continue;
+    // A taller tooltip may contain dividers below its real top.
+    if(!best || y<best.y-4 || (Math.abs(y-best.y)<=4 && ratio>score)){
+      best={x,y,w};
+      score=ratio;
+    }
+  }
+  return best;
+}
+
 // Read only highlighted cells in Switch Form. A second highlight can be
 // the Basic / Prismana tab. Its text must never select a rarity.
 async function appearanceFrames(bitmap) {
   // Widths and offsets below are in a 219-high reference panel, from the right edge.
   const scale=bitmap.height/219;
   const canvas=document.createElement('canvas');
-  canvas.width=150;canvas.height=219;
+  const width=190;
+  canvas.width=width;canvas.height=219;
   const ctx=canvas.getContext('2d');
-  ctx.drawImage(bitmap,bitmap.width-150*scale,0,150*scale,bitmap.height,0,0,150,219);
-  const pixels=ctx.getImageData(0,0,150,219).data;
-  const at=(x,y)=>(y*150+150-x)*4;
-  let dark=0;
-  for(let y=24;y<58;y+=3)for(let x=69;x<137;x+=3){
-    if(pixels[at(x,y)+1]<115)dark++;
+  ctx.drawImage(bitmap,bitmap.width-width*scale,0,width*scale,bitmap.height,0,0,width,219);
+  const pixels=ctx.getImageData(0,0,width,219).data;
+  const at=(x,y)=>(y*width+width-x)*4;
+  const box=tagPanel(pixels,width);
+  const tag=box ? await frame(bitmap,[bitmap.width-(width-box.x)*scale,box.y*scale,
+    box.w*scale,box.w*.46*scale],6,true) : null;
+  const lines=[tag];
+  for(const invert of [true,false]){
+    lines.push(box ? await frame(bitmap,[bitmap.width-(width-box.x-box.w*.108)*scale,
+      (box.y+box.w*.315)*scale,box.w*.8*scale,box.w*.13*scale],7,invert) : null);
   }
-  const tag=dark>165 ? await frame(bitmap,[bitmap.width-143*scale,20*scale,83*scale,39*scale],6,true) : null;
   const cells=[];
   for(const edge of [66,21]){
     let start=null;
@@ -49,14 +81,14 @@ async function appearanceFrames(bitmap) {
       start=null;
     }
   }
-  if(!cells.length || cells.length>2)return [tag];
+  if(!cells.length || cells.length>2)return lines;
   const title=await frame(bitmap,[bitmap.width-110*scale,27*scale,90*scale,15*scale],7);
   const patches=[];
   for(const rect of cells)patches.push(await frame(bitmap,rect,6),await frame(bitmap,rect,6,true));
-  return [tag,title,...patches];
+  return [...lines,title,...patches];
 }
 
-export async function cardText(file,signal) {
+export async function cardText(file,signal,review) {
   const bitmap=await createImageBitmap(file);
   let frames;
   try {
@@ -74,14 +106,25 @@ export async function cardText(file,signal) {
   } finally {bitmap.close();}
   if(signal.aborted) throw Error();
   const worker=new Worker(new URL('./stats-worker.js',import.meta.url));
-  let timer,stop;
+  let timer,stop,first;
   try {
     return await new Promise((resolve,reject)=>{
       stop=()=>reject(Error());
       signal.addEventListener('abort',stop,{once:true});
       timer=setTimeout(stop,45000);
-      worker.onerror=stop;
-      worker.onmessage=e=>Array.isArray(e.data)?resolve(e.data):stop();
+      const fallback=()=>first?resolve({first,second:[]}):stop();
+      worker.onerror=fallback;
+      worker.onmessage=({data})=>{
+        if(!Array.isArray(data))return fallback();
+        if(!review)return resolve(data);
+        if(first)return resolve({first,second:data});
+        first=data;
+        const retry=review(first);
+        if(!retry.length)return fallback();
+        clearTimeout(timer);
+        timer=setTimeout(fallback,12000);
+        worker.postMessage({retry});
+      };
       worker.postMessage(frames,frames.filter(Boolean).map(f=>f.bytes));
     });
   } finally {

@@ -1,3 +1,6 @@
 Tesseract.js-core 6.1.2, https://github.com/naptha/tesseract.js-core
 English and Russian traineddata, https://github.com/tesseract-ocr/tessdata_fast
 Apache License 2.0, see LICENSE.
+
+English second pass: tesseract-ocr/tessdata_best, eng.traineddata (Git blob 176dc3220de7db34d3b3aecbfa42043a6038348b), Apache License 2.0.
+https://github.com/tesseract-ocr/tessdata_best

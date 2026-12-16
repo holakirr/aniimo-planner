@@ -59,26 +59,64 @@ function sparkling(text) {
   return /^(I{1,3}|IV|VI{0,3}|IX|X)$/.test(numeral)?'Sparkling Type '+numeral:null;
 }
 
+function readTraits(text) {
+  const clean=text.replace(/(?:^|\n)\s*[$S5]\s+Practica[1I|]?\s*(?=\n|$)/giu,'\nPractical\n');
+  return traits.filter(([pattern])=>pattern.test(clean)).map(([,value])=>value);
+}
+
+// Slots 5–7 hold the tooltip and two versions of the label row.
+// Slot 8 is the Switch Form heading, followed by highlighted cells.
+const isPreview=words=>/\bSwitch Form\b/iu.test(words[8]||'');
+function tagRows(words) {
+  const lines=(words[5]||'').split('\n').map(line=>line.trim()).filter(Boolean);
+  // A sliver of the tooltip border can appear as a single extra character.
+  if(lines[0]?.length===1)lines.shift();
+  return /^Appearance Tag$/iu.test(lines[0]) ? lines.slice(1,3) : null;
+}
+const labels=rows=>new Set(rows.map(sparkling).filter(Boolean));
+function tagLabels(words) {
+  const found=labels(words.slice(6,8).map(row=>row.replace(/(Type )\|\s*$/u,'$1I')));
+  // Wider panels can clip the separate row. Never use the body paragraph.
+  const fromPanel=sparkling(tagRows(words)?.[1]||'');
+  if(!found.size && fromPanel)found.add(fromPanel);
+  return found;
+}
+
+function reviewFields(words) {
+  if(isPreview(words)){
+    const cells=words.slice(9);
+    return labels(cells).size ? [] : cells.map((_,i)=>9+i);
+  }
+  if(tagRows(words)){
+    const other=words.slice(6,8).every(row=>/^(Umbral|Alpha Body Type)$/iu.test(row.trim()));
+    return other || tagLabels(words).size ? [] : [6,7];
+  }
+  const bonus=words[1]||'';
+  return /\b(?:personality|talents)\b/i.test(bonus) && readTraits(bonus).length<4 ? [1] : [];
+}
+
 export async function readCard(image,signal,forms) {
-  const [stats,words]=await Promise.all([scanStats(image),cardText(image,signal).catch(()=>null)]);
-  const [heading='',bonus='',info='',caption='',menu='',tag='',title='',...cells]=words||[];
-  if(/\bSwitch Form\b/iu.test(title)){
-    const variants=new Set(cells.map(sparkling).filter(Boolean));
+  const [stats,result]=await Promise.all([scanStats(image),cardText(image,signal,reviewFields).catch(()=>null)]);
+  const {first:words=[],second=[]}=result||{};
+  const [heading='',bonus='',info='',caption='',menu='']=words;
+  if(isPreview(words)){
+    const variants=labels([...words.slice(9),...second.slice(9)]);
     const note=variants.size===1?[...variants][0]:'Тип не определён';
     return {stats:{},matches:[],talents:[],preview:note,textRead:true};
   }
-  const tagLines=tag.split('\n').map(x=>x.trim());
-  const selected=/Appearance Tag/iu.test(tagLines[0])
-    ?tagLines.slice(1).map(sparkling).find(Boolean):null;
+  const tags=tagRows(words)?new Set([...tagLabels(words),...tagLabels(second)]):new Set();
+  const selected=tags.size===1?[...tags][0]:null;
   const look=await appearance(image,caption,menu);
   if(look)return {stats:{},matches:[],talents:[],look,textRead:true};
   const names=new Set((heading+' '+info).toLowerCase().split(/[^\p{L}]+/u));
   const matches=forms.filter(p=>[p.en,p.name].some(n=>n?.length>=4 && names.has(n.toLowerCase())));
-  const traitText=bonus.replace(/(?:^|\n)\s*[$S5]\s+Practica[1I|]?\s*(?=\n|$)/giu,'\nPractical\n');
-  const talents=/personality|характер|талант|talents/i.test(bonus)
-    ? traits.filter(([pattern])=>pattern.test(traitText)).map(([,value])=>value) : [];
+  const talents=/personality|характер|талант|talents/i.test(bonus) ? readTraits(bonus) : [];
+  if(second[1]){
+    const merged=[...new Set([...talents,...readTraits(second[1])])];
+    if(merged.length<=4)talents.splice(0,talents.length,...merged);
+  }
   const rarity=info.match(/(?:rarity|редкость)\s*[:·-]?\s*(common|sparkling|prismana|alpha|umbral|обычн[а-я]+|призматическ[а-я]+|альфа|сияющ[а-я]+)/iu);
-  return {stats,matches,talents,rarity:selected||rarity?.[1],textRead:Boolean(words)};
+  return {stats,matches,talents,rarity:selected||rarity?.[1],textRead:Boolean(result)};
 }
 
 export function addTalents(existing,labels) {
