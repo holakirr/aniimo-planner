@@ -28,7 +28,8 @@
 .roster-table th,.roster-table td {text-align:left;padding:.6rem;border-bottom:1px solid var(--line)}
 .roster-table th img {width:76px;height:76px;object-fit:contain;border-radius:20px;background:#e6eee0}
 .roster-table th strong,.roster-table th small {display:block}
-.roster-table thead th {vertical-align:bottom}
+.roster-table thead th {vertical-align:top}
+.roster-table thead th:first-child {vertical-align:bottom}
 .roster-table thead button {font-size:.78rem;margin-top:.4rem}
 .roster-dialog {width:min(420px,95vw);max-height:90dvh;border:1px solid var(--line);border-radius:18px;padding:1.3rem;background:var(--cream);color:var(--ink)}
 .roster-dialog::backdrop {background:#0b241dcc}

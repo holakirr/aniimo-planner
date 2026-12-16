@@ -28,6 +28,9 @@ export async function cardText(file,signal) {
       frames.push(await frame(bitmap,[w-h*.445,h*.166,h*.255,h*.072],7));
       frames.push(await frame(bitmap,[w/2+h*.055,h*.14,h*.36,h*.405],6,true));
       frames.push(await frame(bitmap,[w-h*.46,h*.13,h*.40,h*.27],11));
+      // The appearance viewer puts its selected variant below the model.
+      frames.push(await frame(bitmap,[w/2-h*.285,h*.94,h*.57,h*.048],7,true));
+      frames.push({...await frame(bitmap,[w/2-h*.285,h*.018,h*.57,h*.18],11),requiresCaption:true});
     } else frames.push(null,await frame(bitmap,[0,0,w,h],6,true),await frame(bitmap,[0,0,w,h],11));
   } finally {bitmap.close();}
   if(signal.aborted) throw Error();

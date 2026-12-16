@@ -17,13 +17,47 @@ function node(tag,text) {
   return part;
 }
 
+// Menu tabs list variants which may not be selected. Require a caption too.
+async function appearance(file,caption,menu) {
+  const title=caption.trim().replace(/\s+/gu,' ');
+  const captionMatch=title.match(/^(Prismana Form|Basic Form|Форма призманы|Базовая форма|[\p{L}]{2,7} form)(?:\s*[-–·:]\s*(.+))?$/iu);
+  if(!captionMatch)return null;
+  const [,prefix,suffix]=captionMatch;
+  const basic=/^(Basic Form|Базовая форма)$/iu.test(prefix);
+  const clipped=/\bPrismana\b/iu.test(menu) && /mana form$/iu.test(prefix);
+  const prism=/^(Prismana Form|Форма призманы)$/iu.test(prefix) || clipped;
+  if(!prism && !basic && !/\bPrismana\b/iu.test(menu))return null;
+  if(suffix && !/^(?:(?:Dazzling|Shadow) )?(?:Sparkling|Umbral|Сияющ[а-я]+|Мрачн[а-я]+)$/iu.test(suffix))return null;
+  const form=prism?'Prismana':basic?'Базовая форма':'Облик со снимка';
+  const bitmap=await createImageBitmap(file);
+  try {
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=144;
+    const size=bitmap.height*.51;
+    canvas.getContext('2d').drawImage(bitmap,(bitmap.width-size)/2,(bitmap.height-size)/2,size,size,0,0,144,144);
+    return {label:[form,suffix].filter(Boolean).join(' · '),image:canvas.toDataURL('image/jpeg',.86)};
+  } finally {bitmap.close();}
+}
+
+export function previewLook(look){
+  const img=node('img','');
+  img.src=look.image;
+  img.width=img.height=80;
+  img.alt='Портрет со снимка';
+  img.style.borderRadius='12px';
+  return img;
+}
+
 export async function readCard(image,signal,forms) {
   const [stats,words]=await Promise.all([scanStats(image),cardText(image,signal).catch(()=>null)]);
-  const [heading='',bonus='',info='']=words||[];
+  const [heading='',bonus='',info='',caption='',menu='']=words||[];
+  const look=await appearance(image,caption,menu);
+  if(look)return {stats:{},matches:[],talents:[],look,textRead:true};
   const names=new Set((heading+' '+info).toLowerCase().split(/[^\p{L}]+/u));
   const matches=forms.filter(p=>[p.en,p.name].some(n=>n?.length>=4 && names.has(n.toLowerCase())));
+  const traitText=bonus.replace(/(?:^|\n)\s*[$S5]\s+Practica[1I|]?\s*(?=\n|$)/giu,'\nPractical\n');
   const talents=/personality|характер|талант|talents/i.test(bonus)
-    ? traits.filter(([pattern])=>pattern.test(bonus)).map(([,value])=>value) : [];
+    ? traits.filter(([pattern])=>pattern.test(traitText)).map(([,value])=>value) : [];
   const rarity=info.match(/(?:rarity|редкость)\s*[:·-]?\s*(common|sparkling|prismana|alpha|umbral|обычн[а-я]+|призматическ[а-я]+|альфа|сияющ[а-я]+)/iu);
   return {stats,matches,talents,rarity:rarity?.[1],textRead:Boolean(words)};
 }
@@ -43,7 +77,7 @@ export function cardReader(dialog,form,forms,fields) {
   const choose=node('button','Прочитать скриншот карточки');
   choose.type='button';
   choose.onclick=()=>file.click();
-  const status=node('p','Выбери анимо в боксе и сними весь экран. Для талантов открой окно характера.');
+  const status=node('p','Сними весь экран. Для талантов открой характер, для параметров — врождённый потенциал, для портрета — просмотр облика с подписью внизу.');
   status.setAttribute('role','status');
   const review=node('div','');
   panel.append(file,choose,status,review);
@@ -63,8 +97,21 @@ export function cardReader(dialog,form,forms,fields) {
     choose.disabled=true;
     status.textContent='Читаем на устройстве. При первом запуске загрузятся языковые файлы и модуль распознавания (около 12 МБ).';
     try {
-      const {stats,matches,talents,rarity,textRead}=await readCard(image,job.signal,forms);
+      const {stats,matches,talents,rarity,textRead,look}=await readCard(image,job.signal,forms);
       if(!panel.isConnected)return;
+      if(look){
+        const use=node('button','Использовать этот облик');
+        use.type='button';
+        use.onclick=()=>{
+          fields.setLook(look);
+          fields.details.open=true;
+          review.replaceChildren();
+          status.textContent='Проверь портрет и нажми «Сохранить».';
+        };
+        status.textContent='Проверь, что на снимке именно этот анимо.';
+        review.append(previewLook(look),node('p',look.label),use);
+        return;
+      }
       const match=matches[0];
       const mismatch=match && match.name!==form.name;
       const values=[];

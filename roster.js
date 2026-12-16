@@ -1,7 +1,7 @@
 import {protectedView} from './auto-reserve.js';
 import {getJobs} from './staffing.js';
 import {batchCards} from './batch-cards.js';
-import {cardReader} from './card-reader.js';
+import {cardReader,previewLook} from './card-reader.js';
 import {renderPersonalAdvice} from './pet-advice.js';
 import {canWorkAtBase, carrying, hasWorkTalent, isBattleReserve, talentEffects, workRank, workTalentContexts} from './roster-recommendations.js';
 import {readCollection,mergeCollection} from './collection-import.js';
@@ -67,7 +67,8 @@ function dropdown(values, selected, onChange) {
   return node;
 }
 
-function portrait(form) {
+function portrait(form,owned) {
+  if(owned?.look?.image?.startsWith?.('data:image/jpeg;base64,'))return previewLook(owned.look);
   if (!form.image) return h('span', form.name[0], 'pet-initial');
   const img = h('img');
   img.src = new URL(form.image, dataURL).href;
@@ -276,6 +277,15 @@ export async function renderRoster(root) {
     personality.maxLength = 60;
     personality.value = existing?.personality || '';
     details.append(h('summary', 'Таланты и индивидуальные параметры'), field('Редкость',rarity), field('Характер', personality), field('Таланты', talents));
+    let look=existing?.look;
+    const appearance=h('div');
+    function setLook(value){
+      look=value;
+      appearance.replaceChildren();
+      if(look)appearance.append(previewLook(look),h('p',look.label),btn('Вернуть стандартный портрет',()=>setLook(undefined)));
+    }
+    setLook(look);
+    details.append(appearance);
     const individual = individualStats.map((label, index) => {
       const input = h('input');
       input.type = 'number';
@@ -293,12 +303,12 @@ export async function renderRoster(root) {
     const skills = Object.entries(form.jobs).map(([skill,rank]) => skill+' '+rank).join(', ');
     formEl.append(title, h('p', form.name+' · '+form.form), field('Имя в коллекции', name),
       field('Уровень', level), details, mark, h('p', 'Анимо с меткой «Для боя» исключаются из подбора на базу.', 'muted'), actions);
-    details.before(cardReader(dialog,form,forms,{level,individual,labels:individualStats,talents,rarity,details}));
+    details.before(cardReader(dialog,form,forms,{level,individual,labels:individualStats,talents,rarity,details,setLook}));
     if (existing) title.after(h('p', [existing.boxOrigin,'№'+existing.id].filter(Boolean).join(' · '), 'muted'));
     function formValues() {
       return {
         name: name.value.trim(), level: level.value === '' ? null : Number(level.value),
-        reserved: reserve.checked, rarityLabel:rarity.value.trim(), talents: talents.value.trim(), personality: personality.value.trim(),
+        look,reserved: reserve.checked, rarityLabel:rarity.value.trim(), talents: talents.value.trim(), personality: personality.value.trim(),
         individual: individual.map(input => input.value === '' ? null : Number(input.value)),
       };
     }
@@ -324,10 +334,10 @@ export async function renderRoster(root) {
         const latest = current[index];
         if (reserving && !assignmentUnchanged(existing.id, pins)) return null;
         const merged = {...latest};
-        const fields = ['name', 'level', 'reserved', 'talents', 'personality', 'rarityLabel'];
+        const fields = ['name', 'level', 'reserved', 'talents', 'personality', 'rarityLabel','look'];
         for (const key of fields) {
           if (initial[key] === edited[key]) continue;
-          if (latest[key] !== existing[key] && latest[key] !== edited[key]) {
+          if (key==='look' ? JSON.stringify(latest.look)!==JSON.stringify(existing.look) : latest[key] !== existing[key] && latest[key] !== edited[key]) {
             status.textContent = 'То же поле изменено в другой вкладке. Открой карточку заново, чтобы сверить значения.';
             return null;
           }
@@ -367,10 +377,11 @@ export async function renderRoster(root) {
 
   function card(form, owned) {
     const node = h('article', undefined, 'card pet-card');
-    const art = h('div', undefined, 'pet-art'); art.append(portrait(form));
+    const art = h('div', undefined, 'pet-art'); art.append(portrait(form,owned));
     const content = h('div', undefined, 'pet-copy');
     content.append(h('h3', owned?.name || form.name), h('p', [owned ? form.name : form.en, form.form].join(' · '), 'muted'));
     if (owned) content.append(h('p', [owned.level ? 'Ур. '+owned.level : '', isBattleReserve(owned) ? 'Для боя' : owned.unavailable ? 'Недоступен для базы' : 'Для базы'].filter(Boolean).join(' · ')));
+    if(owned?.look)content.append(h('p',owned.look.label));
     if(owned?.rarityLabel)content.append(h('p',owned.rarityLabel));
     if (owned) content.append(h('p', [owned.boxOrigin,'№'+owned.id].filter(Boolean).join(' · '), 'muted'));
     if (owned?.missingFromSnapshot) content.append(h('p','Нет в последнем снимке','muted'));
@@ -422,7 +433,7 @@ export async function renderRoster(root) {
     const table = h('table', undefined, 'roster-table');
     const headings = table.createTHead().insertRow(); headings.append(h('th','Параметр'));
     for (const {key, form, owned} of entries) {
-      const th = h('th'); th.append(portrait(form),h('strong',owned?.name ?? form.name),h('small',form.form));
+      const th = h('th'); th.append(portrait(form,owned),h('strong',owned?.name ?? form.name),h('small',form.form));
       if(target===results)th.append(comparisonButton(key));
       headings.append(th);
     }
@@ -437,6 +448,7 @@ export async function renderRoster(root) {
     line('На базу', x => !x.owned ? 'Форма из каталога' : isBattleReserve(x.owned)
       ? 'Боевой резерв' : x.owned.unavailable ? 'Недоступен' : 'Доступен');
     if (entries.some(x => x.owned?.personality)) line('Характер', x=>x.owned?.personality || null);
+    if(entries.some(x=>x.owned?.look))line('Облик',x=>x.owned?.look?.label||null);
     if(entries.some(x=>x.owned?.rarityLabel))line('Редкость',x=>x.owned?.rarityLabel||null);
     if (entries.some(x => x.owned?.talents)) line('Таланты', x=>x.owned?.talents || null);
     individualStats.forEach((stat, index) => {

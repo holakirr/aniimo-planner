@@ -1,5 +1,5 @@
 import {videoOption} from './video-option.js';
-import {readCard,addTalents} from './card-reader.js';
+import {readCard,addTalents,previewLook} from './card-reader.js';
 
 function element(tag,text='',className='') {
   const node=document.createElement(tag);
@@ -17,7 +17,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
   files.hidden=true;
   const choose=element('button','Выбрать скриншоты');
   choose.onclick=()=>files.click();
-  const progress=element('p','Выбери до 50 полных снимков экрана с характеристиками. Снимки останутся на устройстве. При первом запуске загрузится около 12 МБ для распознавания.');
+  const progress=element('p','Выбери до 50 снимков с характеристиками или обликом и подписью внизу. Снимки останутся на устройстве. При первом запуске загрузится около 12 МБ для распознавания.');
   progress.setAttribute('role','status');
   const rows=element('div');
   const summary=element('p');
@@ -34,7 +34,12 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
     files.files=frames;
     await files.onchange();
   });
-  panel.append(element('h2','Скриншоты характеристик'),files,choose,video,progress,rows,summary,controls);
+  const confirm=element('label'),same=element('input');
+  same.type='checkbox';
+  confirm.hidden=true;
+  confirm.append(same,' На снимках, объединённых для каждой карточки, один и тот же анимо');
+  same.onchange=update;
+  panel.append(element('h2','Скриншоты характеристик'),files,choose,video,progress,rows,summary,confirm,controls);
   dialog.append(panel);
   root.append(dialog);
   dialog.showModal();
@@ -44,6 +49,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
   let scanning=false,saving=false;
   function clear(){
     urls.splice(0).forEach(url=>URL.revokeObjectURL(url));
+    same.checked=false;
     selections.clear();
     rows.replaceChildren();
   }
@@ -57,24 +63,33 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
   function update(){
     const changes=new Map();
     const conflicts=new Set();
+    let combining=false;
     for(const {pet,fields} of selections.values()){
       const selected=fields.filter(f=>f.box.checked);
       if(!selected.length)continue;
-      if(changes.has(pet.id))conflicts.add(pet.id);
-      changes.set(pet.id,{pet,selected});
+      if(!changes.has(pet.id))changes.set(pet.id,{pet,selected:[]});
+      const group=changes.get(pet.id).selected;
+      if(group.length)combining=true;
+      for(const field of selected){
+        const prev=group.find(item=>item.label===field.label);
+        if(!prev)group.push(field);
+        else if(prev.value!==field.value)conflicts.add('№'+pet.id+' · '+field.label);
+      }
     }
+    confirm.hidden=!combining || Boolean(conflicts.size);
     summary.textContent=conflicts.size
-      ? 'Для одного экземпляра выбрано несколько снимков. Оставь по одному для №'+[...conflicts].join(', №')+'.'
+      ? 'Значения на снимках различаются. Оставь один вариант для '+[...conflicts].join(', ')+'.'
       : 'Карточек к сохранению · '+changes.size;
-    save.disabled=scanning || saving || !changes.size || Boolean(conflicts.size);
+    save.disabled=scanning || saving || !changes.size || Boolean(conflicts.size) || (combining && !same.checked);
     return changes;
   }
 
-  function review(row,{stats,matches,talents,rarity,textRead}){
+  function review(row,{stats,matches,talents,rarity,textRead,look}){
+    if(look)row.append(previewLook(look),element('p',look.label+' · выбери анимо для этого портрета.'));
     const ids=new Set(matches.map(f=>f.id));
     const candidates=pets.filter(p=>ids.has(p.formId));
     const names=[...new Set(matches.map(f=>f.name))].join(', ');
-    row.append(element('p',!textRead?'Текст не прочитан. Выбери экземпляр вручную.':
+    if(!look)row.append(element('p',!textRead?'Текст не прочитан. Выбери экземпляр вручную.':
       !names?'Имя не распознано. Выбери экземпляр вручную.':
       names+' · совпадений в коллекции '+candidates.length));
     const select=element('select');
@@ -90,6 +105,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
     const values=element('div');
     row.append(select,values);
     select.onchange=()=>{
+      same.checked=false;
       selections.delete(row);
       values.replaceChildren();
       const pet=select.value && pets.find(p=>p.id===select.value);
@@ -101,9 +117,17 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
         const box=element('input');
         box.type='checkbox';
         box.checked=old==null || old==='';
-        box.onchange=update;
+        box.onchange=()=>{same.checked=false;update();};
         line.append(box,document.createTextNode(label+' · '+(box.checked?'':old+' → ')+value));
-        fields.push({box,apply});
+        fields.push({box,apply,label,value});
+        values.append(line);
+      }
+      if(look && pet && (pet.look?.image!==look.image || pet.look?.label!==look.label)){
+        const line=element('label'), box=element('input');
+        box.type='checkbox';
+        box.onchange=()=>{same.checked=false;update();};
+        line.append(box,document.createTextNode('Портрет · '+(pet.look?'заменить на ':'')+look.label));
+        fields.push({box,label:'Портрет',value:JSON.stringify(look),apply:p=>p.look=look});
         values.append(line);
       }
       offer('Уровень',pet?.level,stats.level,p=>p.level=stats.level);
@@ -120,7 +144,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
         p.talentDetails=[];
       });
       else values.append(element('p','Таланты не поместились в поле. Добавь их вручную.'));
-      if(!values.childElementCount)values.append(element('p','Новых значений нет.'));
+      if(!values.childElementCount && !(look && !pet))values.append(element('p','Новых значений нет.'));
       if(pet)selections.set(row,{pet,fields});
       update();
     };

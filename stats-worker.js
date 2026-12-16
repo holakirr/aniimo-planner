@@ -12,6 +12,10 @@ self.onmessage=async({data})=>{
     if(api.Init(null,'eng+rus',1,null)!==0) throw Error();
     const lines=[];
     for(const frame of data) {
+      if(frame?.requiresCaption && !/form|форма/iu.test(lines.at(-1))){
+        lines.push('');
+        continue;
+      }
       if(!frame){lines.push('');continue;}
       core.FS.writeFile('/input',new Uint8Array(frame.bytes));
       if(api.SetImageFile(1,0)===1) throw Error();

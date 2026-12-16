@@ -58,6 +58,7 @@ export function mergeCollection(current,incoming,{snapshot=true}={}) {
     const reserved=Boolean(old?.reserved||old?.battleTeam||old?.battleProtected||old?.battleReserved||
       pet.reserved||pet.battleTeam||pet.location==='team'||pet.battleProtected||pet.battleReserved);
     const merged={...pet,reserved};
+    if(old?.look && old.formId===pet.formId && !pet.look)merged.look=old.look;
     if(old?.manualBase===true && !reserved)merged.manualBase=true;
     result.set(pet.id,merged);
   }
