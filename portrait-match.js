@@ -51,28 +51,84 @@ function compactOrigin(boxes,w,h) {
   const cluster=phases.sort((a,b)=>b.length-a.length)[0];
   if(!cluster || cluster.length<4) return null;
   let start=cluster.reduce((sum,v)=>sum+v,0)/cluster.length;
-  while(start-pitch>=h*.085) start-=pitch;
+  while(start-pitch>=h*.065) start-=pitch;
   return start;
+}
+
+// A vertical shift preserves the alternating full and half-column offsets.
+// Require independent power badges in at least two rows before moving the grid.
+function honeycombShift(boxes,w,h) {
+  const votes=[];
+  for(const box of boxes) {
+    for(let row=0;row<5;row++) {
+      const cols=6-Math.abs(row-2);
+      const col=(box.x+box.width/2-w/2)/(h*.1315)+(cols-1)/2;
+      if(col<-.2 || col>cols-.8 || Math.abs(col-Math.round(col))>.2)continue;
+      const shift=box.y+box.height-h*(.261+row*.1465);
+      if(Math.abs(shift)<=h*.13)votes.push({row,shift});
+    }
+  }
+  const aligned=votes.map(v=>votes.filter(b=>Math.abs(b.shift-v.shift)<h*.008))
+    .sort((a,b)=>b.length-a.length)[0];
+  if(!aligned || aligned.length<4 || new Set(aligned.map(v=>v.row)).size<2)return 0;
+  const shift=Math.round(aligned.reduce((n,v)=>n+v.shift,0)/aligned.length);
+  return Math.abs(shift)>h*.008 ? shift : 0;
+}
+
+// A dim overlay can hide the outline of a badge. Its digits still produce
+// short horizontal runs of alternating light and dark pixels in each column.
+function digitShift({width:w,height:h,data}) {
+  const support=new Map();
+  for(let row=0;row<5;row++) {
+    const cols=6-Math.abs(row-2);
+    for(let col=0;col<cols;col++) {
+      const cx=w/2+(col-(cols-1)/2)*h*.1315;
+      const cy=Math.floor(h*(.245+row*.1465));
+      for(let d=-Math.floor(h*.12);d<=h*.12;d++) {
+        const y=cy+d;
+        if(y<1 || y>=h-1)continue;
+        let strength=0;
+        for(let x=Math.round(cx-h*.009);x<=cx+h*.033;x++) {
+          const i=4*(y*w+x)+1;
+          strength+=Math.abs(data[i]-data[i-4]);
+        }
+        if(strength>h*.55)support.set(d,(support.get(d)||0)+1);
+      }
+    }
+  }
+  let best=0,score=0;
+  for(const [d,n] of support) {
+    const total=n*2+(support.get(d-1)||0)+(support.get(d+1)||0);
+    if(total>score){best=d;score=total;}
+  }
+  return score>=40 && Math.abs(best)>2 ? best : 0;
 }
 
 export async function regularBox(source,references,valid,boxes) {
   const {width:w,height:h}=source;
   if(w/h<1.38 || w/h>2.45) return [];
   const start=compactOrigin(boxes,w,h);
-  const regular=await matchGrid(source,references,valid,null);
+  let regular=await matchGrid(source,references,valid,null);
+  if(valid() && regular.length<Math.max(4,boxes.length*.8)) {
+    const shift=honeycombShift(boxes,w,h) || (boxes.length<4 ? digitShift(source) : 0);
+    if(shift) {
+      const moved=await matchGrid(source,references,valid,null,shift);
+      if(moved.length>regular.length)regular=moved;
+    }
+  }
   if(!valid() || start===null || regular.length>=Math.max(4,boxes.length*.8)) return regular;
   const compact=await matchGrid(source,references,valid,start);
   return compact.length>regular.length ? compact : regular;
 }
 
-async function matchGrid(source,references,valid,start) {
+async function matchGrid(source,references,valid,start,shift=0) {
   const {width:w,height:h}=source;
   if(w/h<1.38 || w/h>2.45) return [];
   const found=[];
   for(let row=0;row<5;row++) {
     const cols=start===null ? 6-Math.abs(row-2) : 6;
-    const cy=start===null ? h*(.188+row*.1465) : start+row*h*.1635;
-    if(cy<h*.065 || cy>h*.87) continue;
+    const cy=start===null ? shift+h*(.188+row*.1465) : start+row*h*.1635;
+    if(cy<h*.065 || cy>h*.922) continue;
     for(let col=0;col<cols;col++) {
       const cx=w/2+(col-(cols-1)/2)*h*.1315;
       const sample=patch(source,cx,cy,h*.080);
@@ -89,7 +145,7 @@ async function matchGrid(source,references,valid,start) {
       if(best.score>28 || second.score-best.score<5) continue;
       const size=Math.round(h*.115);
       found.push({x:Math.round(cx-size/2),y:Math.round(cy-h*.06),width:size,height:Math.round(h*.137),
-        origin:start, identity:best.entry, margin:second.score-best.score, suggestions:ranks.slice(0,4).map(r=>r.entry)});
+        origin:start, shift, identity:best.entry, margin:second.score-best.score, suggestions:ranks.slice(0,4).map(r=>r.entry)});
     }
     await new Promise(resolve=>setTimeout(resolve,0));
     if(!valid()) return [];
@@ -98,9 +154,9 @@ async function matchGrid(source,references,valid,start) {
 }
 
 // A party sidebar and the next-page arrow can look like power badges.
-export function inBox(box,source,start) {
+export function inBox(box,source,start,shift=0) {
   const h=source.height, x=box.x+box.width/2, y=box.y+box.height*.44;
-  const first=start??h*.188, pitch=h*(start===null ? .1465 : .1635);
+  const first=start??(h*.188+shift), pitch=h*(start===null ? .1465 : .1635);
   const row=Math.round((y-first)/pitch);
   if(row<0 || row>=5 || Math.abs(y-first-row*pitch)>h*.045) return false;
   const cols=start===null ? 6-Math.abs(row-2) : 6;

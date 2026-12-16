@@ -275,7 +275,9 @@ async function recognize(file, catalog, category, valid, update, framesSeen, map
   if(!category || category==='pets') {
     const regular=await regularBox(source,references,valid,boxes);
     if(!valid()) return null;
-    if(regular.length>=4 && regular.length>=boxes.length*.75) {
+    // Storage tabs at the sides can have the same badge as a real portrait.
+    const central=boxes.filter(b=>Math.abs(b.x+b.width/2-source.width/2)<=source.height*.37);
+    if(regular.length>=4 && regular.length>=central.length*.75) {
       const groups=new Map();
       for(const box of regular) {
         const entry=box.identity;
@@ -283,7 +285,7 @@ async function recognize(file, catalog, category, valid, update, framesSeen, map
         groups.get(entry.id).boxes.push(box);
       }
       for(const box of boxes) {
-        if(inBox(box,source,regular[0].origin) && !regular.some(b=>overlaps(b,box))) {
+        if(inBox(box,source,regular[0].origin,regular[0].shift) && !regular.some(b=>overlaps(b,box))) {
           const [unknown]=groupPortraits(source,[box],references,[]);
           groups.set(box,unknown);
         }
@@ -719,7 +721,8 @@ export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
       overlap.hidden=!possible;
       confirmed.required=Boolean(possible);
       confirmed.checked=false;
-      notice.textContent='Возможные повторы при прокрутке · '+possible+'. В каждой паре сверху показана предыдущая карточка. Флажок добавляет нижнюю как отдельную особь. При уверенном совпадении флажок снят.';
+      const repeats=images.flatMap(image=>image.picked).reduce((n,m)=>n+(m.boxes?.filter(b=>b.repeat).length||0),0);
+      notice.textContent='При распознавании пропущено повторов · '+repeats+'. Спорных совпадений · '+(possible-repeats)+'. В каждой паре сверху показана предыдущая карточка. Оставь флажок, если нижнюю нужно добавить отдельно.';
       review.replaceChildren();
       rows.clear();
       const groups = new Map();
@@ -760,7 +763,9 @@ export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
       const unmatched=images.reduce((n,image)=>n+(image.unmatched||0),0);
       const portraits=images.flatMap(image=>image.picked).reduce((n,m)=>n+(m.boxes?.length||0),0);
       const empty = images.filter(image => !image.picked.length).map(image => image.number);
-      update((portraits ? 'Всего портретов '+portraits+'. Проверь группы и убери повторы. Боевая сила под портретом не определяет уровень.' :
+      update((portraits ? (possible
+        ? 'На кадрах '+portraits+' портретов. После исключения повторов выбрано '+(portraits-repeats)+'. Проверь совпадения перед сохранением.'
+        : 'Всего портретов '+portraits+'. Проверь группы и убери повторы. Боевая сила под портретом не определяет уровень.') :
         'Найдено совпадений: ' + count + '. Сверь значки и числа перед передачей.') +
         (groups.size ? ' Ресурсов — ' + groups.size + '. Требуют ввода — ' + uncertain.length + '.' : '') +
         (splitImages.length ? ' Склад справа, рюкзак слева пропущен. Снимки — '+splitImages.join(', ')+'.' : '') +

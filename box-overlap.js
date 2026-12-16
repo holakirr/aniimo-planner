@@ -22,13 +22,14 @@ export function boxFrame(source, picked, number) {
   return frame;
 }
 
-function difference(a,b,badge) {
+function difference(a,b,badge,dy=0) {
   let total=0,n=0;
   // Compare the digits separately. The element icon to their left
   // is often identical even for creatures of different power.
   for(let y=badge?30:6;y<(badge?39:28);y++) for(let x=badge?16:6;x<(badge?28:26);x++) {
     const offset=c=>4*(Math.floor((y+.5)*c.height/40)*c.width+Math.floor((x+.5)*c.width/32));
-    const i=offset(a),j=offset(b);
+    const i=offset(a),j=offset(b)+4*b.width*dy;
+    if(j<0 || j+2>=b.data.length)return Infinity;
     for(let k=0;k<3;k++) total+=Math.abs(a.data[i+k]-b.data[j+k]);
     n+=3;
   }
@@ -49,8 +50,14 @@ export function markOverlap(previous,frame) {
     for(const a of old) for(const b of frame) {
       if(Math.abs(a.x-b.x)>.024 || (a.id && b.id && a.id!==b.id)) continue;
       const dy=b.y-a.y;
-      if(difference(a.box.crop,b.box.crop,false)>22) continue;
-      const badge=difference(a.box.crop,b.box.crop,true);
+      // Decoding a compressed frame can move the detected row by a pixel.
+      // Keep the portrait and its digits aligned by the same amount.
+      let badge=Infinity;
+      for(const delta of [0,-1,1]) {
+        if(difference(a.box.crop,b.box.crop,false,delta)>22)continue;
+        badge=Math.min(badge,difference(a.box.crop,b.box.crop,true,delta));
+        if(badge<7)break;
+      }
       if(badge>29) continue;
       let group=shifts.find(g=>Math.abs(g.dy-dy)<.018);
       if(!group) shifts.push(group={dy,pairs:[]});

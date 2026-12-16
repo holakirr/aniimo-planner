@@ -83,7 +83,9 @@ export function quickPlan(root,{plan,read,save}){
     warning.textContent='';
     const data=collect(false);
     if(!data){
-      summary.textContent='Выбери пропущенные формы и количества или убери ненужные строки.';
+      summary.textContent=review.querySelector('.box-overlap input:invalid')
+        ? 'Выбрано анимо · '+review.querySelectorAll('.box-portraits input:checked').length+'. Сверь повторы и отметь «Я сверил совпадения».'
+        : 'Выбери пропущенные формы и количества или убери ненужные строки.';
       return;
     }
     const before=JSON.parse(snapshot[1])?.stock||{};
