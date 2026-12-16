@@ -123,14 +123,15 @@ export async function identifyCard(file,forms,heading,info){
     const options=forms.filter(f=>names.has(f.en||f.name));
     if(names.size>1)return options;
     const label=readFormLabel(heading+'\n'+info);
-    if(label && options.length)return options.filter(f=>f.form===label);
+    const compatible=f=>(!label || f.form===label)
+      && (!kind || f.kind===(kind==='forest'?'region':kind))
+      && (!pair || pair.every(el=>f.elements?.includes(el)));
     if(!options.length){
       if(!kind && !pair)return [];
       const match=await activePortrait(image,forms);
-      if(!match || (kind && (kind==='forest'?match.kind!=='region':match.kind!==kind)))return [];
-      if(pair && !pair.every(el=>match.elements?.includes(el)))return [];
-      return [match];
+      return match && compatible(match)?[match]:[];
     }
+    if(label)return options.filter(compatible);
     const paired=pair?options.filter(f=>pair.every(el=>f.elements?.includes(el))):[];
     if(kind && kind!=='forest'){
       const marked=options.filter(f=>f.kind===kind);
