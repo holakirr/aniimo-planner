@@ -104,6 +104,28 @@ function digitShift({width:w,height:h,data}) {
   return score>=40 && Math.abs(best)>2 ? best : 0;
 }
 
+// A second item panel shifts the whole honeycomb horizontally. Infer
+// the offset from power badges in multiple rows, excluding side tabs.
+function shiftedCenter(boxes,w,h){
+  const pitch=h*.1315,votes=[];
+  for(const box of boxes){
+    const y=(box.y+box.height-h*.261)/(h*.1465);
+    const row=Math.round(y);
+    if(row<0 || row>4 || Math.abs(y-row)>.15)continue;
+    const cols=6-Math.abs(row-2);
+    const x=box.x+box.width/2;
+    const col=Math.round((x-w/2)/pitch+(cols-1)/2);
+    if(col<0 || col>=cols)continue;
+    votes.push({row,center:x-(col-(cols-1)/2)*pitch});
+  }
+  const aligned=votes.map(v=>votes.filter(b=>Math.abs(b.center-v.center)<h*.009))
+    .sort((a,b)=>b.length-a.length)[0];
+  if(!aligned || aligned.length<5 || new Set(aligned.map(v=>v.row)).size<2)return null;
+  const centers=aligned.map(v=>v.center).sort((a,b)=>a-b);
+  const center=centers[Math.floor(centers.length/2)];
+  return Math.abs(center-w/2)>h*.01?center:null;
+}
+
 export async function regularBox(source,references,valid,boxes) {
   const {width:w,height:h}=source;
   if(w/h<1.38 || w/h>2.45) return [];
@@ -125,6 +147,13 @@ export async function regularBox(source,references,valid,boxes) {
   if(valid() && regular.length<4 && w/h>=1.65){
     const left=await matchGrid(source,references,valid,null,0,w/4);
     if(left.length>=4)return left;
+  }
+  if(valid() && regular.length<4){
+    const center=shiftedCenter(boxes,w,h);
+    if(center!==null){
+      const shifted=await matchGrid(source,references,valid,null,0,center);
+      if(shifted.length>=4)return shifted;
+    }
   }
   return regular;
 }
@@ -216,10 +245,23 @@ export function portraitRank(source,slot,references){
   return rankSamples(samples,references);
 }
 
+// Some box portraits use a different pose than the catalogue. These
+// quantized 9x9 RGB descriptors use the same centre as the selected slot.
+// Only allow a close match, with the usual runner-up check at the caller.
+const boxPoses=new Map([
+  ['1036100','cb8ca5db4ca3ec4db4ec6ecaeeeb95a83db5db4ec4db4ec5dc6ddb863973c94dc5dc5ec4db3db4dc8976ba7b95db6ec7db6b83db8ec8a87ba8db6ed9edbedbdb8632dc9a97652dc8db8753dbadb8ca7db7bbaca8edaedbedaedbedbec9db4addba9ba8edcedcedcdc9cb7edb9eedccedcedcedcdb9ec9eeccee'], // Helion
+  ['1037100','edcedccbba99eddeddfededcdcadccedceddeddedcfedeedcbb898edceedeedeededcedcbaacbb999eddeedeededdedcdccbaaaaa888567fededd345234766baa999eddcccedcbab9cc9aadcccbbcbba9acccdbbdccedcedccbba9a778cbb9cccbbccbcbbcbba9aa9aeddfee9ddfeedccdcccbbfeefeefeeded']  // Lunara
+].map(([id,grid])=>[id,Int16Array.from(grid,c=>parseInt(c,16)*17)]));
+
 function rankSamples(samples,references){
   return references.filter(r=>r.portraits).map(({entry,portraits})=>{
     let score=Infinity;
     for(const sample of samples)for(const ref of portraits)score=Math.min(score,error(sample,ref));
+    const pose=boxPoses.get(entry.id);
+    if(pose)for(const sample of samples){
+      const alternate=error(sample,pose);
+      if(alternate<=17)score=Math.min(score,alternate);
+    }
     return {entry,score};
   }).sort((a,b)=>a.score-b.score);
 }
