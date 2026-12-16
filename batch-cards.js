@@ -1,3 +1,4 @@
+import {chooseInstance} from './card-identity.js';
 import {videoOption} from './video-option.js';
 import {readCard,addTalents,previewLook} from './card-reader.js';
 
@@ -93,9 +94,12 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
     const ids=new Set(matches.map(f=>f.id));
     const candidates=pets.filter(p=>ids.has(p.formId));
     const names=[...new Set(matches.map(f=>f.name))].join(', ');
+    const chosen=chooseInstance(candidates,matches,stats);
     if(!look)row.append(element('p',!textRead?'Текст не прочитан. Выбери экземпляр вручную.':
       !names?'Имя не распознано. Выбери экземпляр вручную.':
-      names+' · совпадений в коллекции '+candidates.length));
+      matches.length>1?names+' · уточни форму и экземпляр.':
+      names+' · '+matches[0].form+(chosen?'':
+        !candidates.length?' · в коллекции нет такой формы.':' · проверь экземпляр вручную.')));
     const select=element('select');
     select.style.minWidth='0';
     select.style.width='100%';
@@ -105,7 +109,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
       const label=[p.boxOrigin,'№'+p.id,p.name,byId.get(p.formId)?.form,p.level?'Ур. '+p.level:''].filter(Boolean).join(' · ');
       select.add(new Option(label,p.id));
     }
-    if(candidates.length===1 && new Set(matches.map(f=>f.name)).size===1)select.value=candidates[0].id;
+    if(chosen)select.value=chosen.id;
     const values=element('div');
     row.append(select,values);
     select.onchange=()=>{

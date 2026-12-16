@@ -1,3 +1,4 @@
+import {identifyCard} from './card-identity.js';
 import {scanStats} from './stats-scan.js';
 import {cardText} from './stats-text.js';
 
@@ -122,8 +123,7 @@ export async function readCard(image,signal,forms) {
   const selected=tags.size===1?[...tags][0]:null;
   const look=await appearance(image,caption,menu);
   if(look)return {stats:{},matches:[],talents:[],look,textRead:true};
-  const names=new Set((heading+' '+info).toLowerCase().split(/[^\p{L}]+/u));
-  const matches=forms.filter(p=>[p.en,p.name].some(n=>n?.length>=4 && names.has(n.toLowerCase())));
+  const matches=await identifyCard(image,forms,heading,info);
   // Even with a garbled heading, a readable trait can contradict the colors.
   // Compare both passes before filtering which OCR results we may display.
   const primary=readTraits(bonus);
@@ -193,7 +193,7 @@ export function cardReader(dialog,form,forms,fields) {
         return;
       }
       const match=matches[0];
-      const mismatch=match && match.name!==form.name;
+      const mismatch=match && !matches.some(f=>f.id===form.id);
       const values=[];
       function offer(input,label,v) {
         if(v==null || v==='' || String(v)===input.value)return;

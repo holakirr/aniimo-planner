@@ -1,4 +1,4 @@
-function frame(bitmap,rect,mode,invert=false) {
+function frame(bitmap,rect,mode,invert=false,nameOnly=false) {
   const [x,y,w,h]=rect;
   const canvas=document.createElement('canvas');
   const scale=Math.min(4,2400/w,2100/h);
@@ -6,6 +6,16 @@ function frame(bitmap,rect,mode,invert=false) {
   canvas.height=Math.round(h*scale);
   const ctx=canvas.getContext('2d');
   ctx.drawImage(bitmap,x,y,w,h,0,0,canvas.width,canvas.height);
+  if(nameOnly){
+    // Remove the coloured gender symbol that often joins the last letter.
+    const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+    const d=pixels.data;
+    for(let i=0;i<d.length;i+=4){
+      const high=Math.max(d[i],d[i+1],d[i+2]),low=Math.min(d[i],d[i+1],d[i+2]);
+      d[i]=d[i+1]=d[i+2]=high-low>55?255:(high-76)*3;
+    }
+    ctx.putImageData(pixels,0,0);
+  }
   if(invert){
     const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
     const d=pixels.data;
@@ -147,7 +157,7 @@ function personalityBands(bitmap) {
 
 export async function cardText(file,signal,review) {
   const bitmap=await createImageBitmap(file);
-  let frames,bands;
+  let frames,bands,extraTitle=false;
   try {
     const {width:w,height:h}=bitmap;
     bands=review?personalityBands(bitmap):null;
@@ -160,6 +170,10 @@ export async function cardText(file,signal,review) {
       frames.push(await frame(bitmap,[w/2-h*.285,h*.94,h*.57,h*.048],7,true));
       frames.push({...await frame(bitmap,[w/2-h*.285,h*.018,h*.57,h*.18],11),requiresCaption:true});
       frames.push(...await appearanceFrames(bitmap));
+      if(review && h>=360){
+        frames.push(await frame(bitmap,[w-h*.416,h*.175,h*.25,h*.052],7,false,true));
+        extraTitle=true;
+      }
     } else frames.push(null,await frame(bitmap,[0,0,w,h],6,true),await frame(bitmap,[0,0,w,h],11));
   } finally {bitmap.close();}
   if(signal.aborted) throw Error();
@@ -175,6 +189,10 @@ export async function cardText(file,signal,review) {
       worker.onmessage=({data})=>{
         if(!Array.isArray(data))return fallback();
         if(!review)return resolve(data);
+        if(extraTitle){
+          const title=data.pop();
+          if(title)data[0]+='\n'+title;
+        }
         if(first)return resolve({first,bands,second:data});
         first=data;
         const retry=review(first,bands);
