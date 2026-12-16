@@ -507,7 +507,7 @@ export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
       if(match.boxes.length>1) {
         row.append(button('Разделить на карточки',()=>{
           for(const [i,box] of match.boxes.entries()) if(selectedPets[i].checked) {
-            addRow({...match,boxes:[{...box,repeat:false}],entry:entry()||{type:'pets'}},source,'pets',number);
+            addRow({...match,splitByUser:true,boxes:[{...box,repeat:false}],entry:entry()||{type:'pets'}},source,'pets',number);
           }
           remove.click();
         }));
@@ -582,7 +582,7 @@ export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
     choice.onchange = drawFields;
     choices(match?.entry.id);
     if(mode==='pets' && match){
-      if(existing.has(choice.value)){
+      if(!match.splitByUser && existing.has(choice.value)){
         row.prepend(el('strong','Такая форма уже есть. Отметь только новых анимо.'));
         for(const input of selectedPets)input.checked=false;
         if(selectedPets.length)selectedPets[0].onchange();
@@ -609,6 +609,7 @@ export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
     review.append(row);
     rows.add(record);
     submit.disabled = false;
+    return choice;
   }
 
   async function run() {
@@ -694,9 +695,9 @@ export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
         for(const item of unknown) {
           const {source,match,number}=item;
           const choose=button('',()=>{
-            addRow(match,source,'stock',null,[item]);
+            const choice=addRow(match,source,'stock',null,[item]);
             choose.disabled=true;
-            review.lastElementChild.querySelectorAll('select')[1].focus();
+            choice.focus();
           });
           match.trigger=choose;
           const copy=match.reading.label.cloneNode(false);
