@@ -1,4 +1,4 @@
-import {autoReserve} from './auto-reserve.js';
+import {protectedView} from './auto-reserve.js';
 import {getJobs} from './staffing.js';
 import {batchCards} from './batch-cards.js';
 import {cardReader} from './card-reader.js';
@@ -24,10 +24,7 @@ function records() {
     && typeof item.formId === 'string' && typeof item.name === 'string');
   let plan;
   try{plan=JSON.parse(localStorage.getItem('aniimo.companion.base.v1'));}catch{}
-  const picks=autoReserve(pets,Array.isArray(plan?.workers)?plan:{workers:[]});
-  // Derived metadata is not serialized into the collection or a later import.
-  for(const p of pets)if(picks.has(p.id))Object.defineProperty(p,'autoProtected',{value:true});
-  return pets;
+  return protectedView(pets,Array.isArray(plan?.workers)?plan:{workers:[]});
 }
 
 export function getOwnedAniimo() {
@@ -264,7 +261,7 @@ export async function renderRoster(root) {
     level.type = 'number'; level.min = '1'; level.step = '1'; level.placeholder = 'Не указан';
     level.value = existing?.level || '';
     const reserve = h('input');
-    reserve.type = 'checkbox'; reserve.disabled = Boolean(existing?.battleTeam || existing?.battleProtected || existing?.battleReserved);
+    reserve.type = 'checkbox'; reserve.disabled = Boolean(existing?.location==='team' || existing?.battleTeam || existing?.battleProtected || existing?.battleReserved);
     reserve.checked = Boolean(existing && isBattleReserve(existing));
     const mark = h('label', undefined, 'reserve-check');
     mark.append(reserve, document.createTextNode(existing?.autoProtected?' Для боя · автоподбор':existing?.temporaryReserve?' Для боя · временно':' Для боя'));

@@ -1,3 +1,4 @@
+import {protectedView} from './auto-reserve.js';
 import {renderPersonalAdvice} from './pet-advice.js';
 import {readJournal} from './journal.js';
 import {validPins} from './pins.js';
@@ -383,7 +384,10 @@ export async function renderSync(root,quick=false) {
           if(next[0] && next[0]!==raw[0]){
             const suggestions=el('div','','personal-picks');
             preview.append(suggestions);
-            try {renderPersonalAdvice(suggestions,JSON.parse(next[0]),ctx.forms,getBasePlan(),ctx.jobs,branches);}
+            try {
+              const current=getBasePlan();
+              renderPersonalAdvice(suggestions,protectedView(JSON.parse(next[0]),current,ctx.forms),ctx.forms,current,ctx.jobs,branches);
+            }
             catch {suggestions.textContent='Открой коллекцию, чтобы пересчитать рекомендации.';}
             preview.append(el('p','Чтобы уточнить подбор, открой «Анимо» и выбери «Скриншоты характеристик».'));
           }

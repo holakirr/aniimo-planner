@@ -1,3 +1,4 @@
+import {protectedView} from './auto-reserve.js';
 import {selectAniimo,hasSpecialRarity} from './selection.js';
 import {rolePicks} from './battle-team.js';
 import {hasWorkTalent, individualTotal, workTalentContexts, isBattleReserve} from './roster-recommendations.js';
@@ -36,7 +37,7 @@ export async function petAdvice(plan){
     const forms=await catalog();
     if(localStorage.getItem(key)!==raw)return [];
     // Keep incomplete and protected peers in the comparison. Removing them could create a false leader.
-    rows=selectAniimo(pets,forms,plan);
+    rows=selectAniimo(protectedView(pets,plan,forms),forms,plan);
   }catch{return [];}
 
   const busy=new Set([...plan.workers,...Object.values(plan.pins||{})]);

@@ -38,3 +38,11 @@ export function releaseTemporary(pets,plan,selected,catalog=formCatalog){
     return {...p,reserved:false,temporaryReserve:false};
   });
 }
+
+// Never write derived protection back as a permanent user choice.
+export function protectedView(pets,plan,catalog=formCatalog){
+  const picks=autoReserve(pets,plan,catalog);
+  return pets.map(p=>picks.has(p.id)
+    ? Object.defineProperty({...p},'autoProtected',{value:true})
+    : p);
+}

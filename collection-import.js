@@ -55,7 +55,11 @@ export function mergeCollection(current,incoming,{snapshot=true}={}) {
     ? {...p,missingFromSnapshot:true,unavailable:true,protectionUnknown:true} : p]));
   for(const pet of incoming) {
     const old=result.get(pet.id);
-    result.set(pet.id,{...pet,reserved:Boolean(old?.reserved||old?.battleTeam||old?.battleProtected||old?.battleReserved||pet.reserved)});
+    const reserved=Boolean(old?.reserved||old?.battleTeam||old?.battleProtected||old?.battleReserved||
+      pet.reserved||pet.battleTeam||pet.location==='team'||pet.battleProtected||pet.battleReserved);
+    const merged={...pet,reserved};
+    if(old?.manualBase===true && !reserved)merged.manualBase=true;
+    result.set(pet.id,merged);
   }
   return [...result.values()];
 }
