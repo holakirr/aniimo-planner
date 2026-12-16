@@ -48,9 +48,28 @@ export function previewLook(look){
   return img;
 }
 
+function sparkling(text) {
+  const line=text.trim().replace(/\s+/gu,' ').replace(/^[^\p{L}]+/u,'')
+    .replace(/^[Ss]parkling[^\p{L}]+[TТ][yу][pр][eе] /u,'Sparkling Type ');
+  const special=line.match(/^(Shadow|Dazzling) Sparkling$/iu);
+  if(special)return special[1].toLowerCase()==='shadow'?'Shadow Sparkling':'Dazzling Sparkling';
+  const type=line.match(/^Sparkling Type ([ivxl]+)$/iu);
+  if(!type)return null;
+  const numeral=type[1].replace(/l/gu,'I').toUpperCase();
+  return /^(I{1,3}|IV|VI{0,3}|IX|X)$/.test(numeral)?'Sparkling Type '+numeral:null;
+}
+
 export async function readCard(image,signal,forms) {
   const [stats,words]=await Promise.all([scanStats(image),cardText(image,signal).catch(()=>null)]);
-  const [heading='',bonus='',info='',caption='',menu='']=words||[];
+  const [heading='',bonus='',info='',caption='',menu='',tag='',title='',...cells]=words||[];
+  if(/\bSwitch Form\b/iu.test(title)){
+    const variants=new Set(cells.map(sparkling).filter(Boolean));
+    const note=variants.size===1?[...variants][0]:'Тип не определён';
+    return {stats:{},matches:[],talents:[],preview:note,textRead:true};
+  }
+  const tagLines=tag.split('\n').map(x=>x.trim());
+  const selected=/Appearance Tag/iu.test(tagLines[0])
+    ?tagLines.slice(1).map(sparkling).find(Boolean):null;
   const look=await appearance(image,caption,menu);
   if(look)return {stats:{},matches:[],talents:[],look,textRead:true};
   const names=new Set((heading+' '+info).toLowerCase().split(/[^\p{L}]+/u));
@@ -59,7 +78,7 @@ export async function readCard(image,signal,forms) {
   const talents=/personality|характер|талант|talents/i.test(bonus)
     ? traits.filter(([pattern])=>pattern.test(traitText)).map(([,value])=>value) : [];
   const rarity=info.match(/(?:rarity|редкость)\s*[:·-]?\s*(common|sparkling|prismana|alpha|umbral|обычн[а-я]+|призматическ[а-я]+|альфа|сияющ[а-я]+)/iu);
-  return {stats,matches,talents,rarity:rarity?.[1],textRead:Boolean(words)};
+  return {stats,matches,talents,rarity:selected||rarity?.[1],textRead:Boolean(words)};
 }
 
 export function addTalents(existing,labels) {
@@ -77,7 +96,7 @@ export function cardReader(dialog,form,forms,fields) {
   const choose=node('button','Прочитать скриншот карточки');
   choose.type='button';
   choose.onclick=()=>file.click();
-  const status=node('p','Сними весь экран. Для талантов открой характер, для параметров — врождённый потенциал, для портрета — просмотр облика с подписью внизу.');
+  const status=node('p','Сними весь экран. Для талантов открой характер, для параметров — врождённый потенциал, для окраса — метку облика, для портрета — просмотр с подписью внизу.');
   status.setAttribute('role','status');
   const review=node('div','');
   panel.append(file,choose,status,review);
@@ -97,8 +116,12 @@ export function cardReader(dialog,form,forms,fields) {
     choose.disabled=true;
     status.textContent='Читаем на устройстве. При первом запуске загрузятся языковые файлы и модуль распознавания (около 12 МБ).';
     try {
-      const {stats,matches,talents,rarity,textRead,look}=await readCard(image,job.signal,forms);
+      const {stats,matches,talents,rarity,textRead,look,preview}=await readCard(image,job.signal,forms);
       if(!panel.isConnected)return;
+      if(preview){
+        status.textContent='Предпросмотр · '+preview+'. Для сохранения сними метку облика в карточке анимо.';
+        return;
+      }
       if(look){
         const use=node('button','Использовать этот облик');
         use.type='button';

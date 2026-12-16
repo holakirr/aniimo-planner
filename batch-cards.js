@@ -84,7 +84,11 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
     return changes;
   }
 
-  function review(row,{stats,matches,talents,rarity,textRead,look}){
+  function review(row,{stats,matches,talents,rarity,textRead,look,preview}){
+    if(preview){
+      row.append(element('p','Предпросмотр · '+preview+'. Для сохранения сними метку облика в карточке анимо.'));
+      return;
+    }
     if(look)row.append(previewLook(look),element('p',look.label+' · выбери анимо для этого портрета.'));
     const ids=new Set(matches.map(f=>f.id));
     const candidates=pets.filter(p=>ids.has(p.formId));
