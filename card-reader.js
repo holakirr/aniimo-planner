@@ -1,3 +1,4 @@
+import {readFormLabel} from './card-form.js';
 import {identifyCard} from './card-identity.js';
 import {scanStats} from './stats-scan.js';
 import {cardText} from './stats-text.js';
@@ -21,15 +22,16 @@ function node(tag,text) {
 // Menu tabs list variants which may not be selected. Require a caption too.
 async function appearance(file,caption,menu) {
   const title=caption.trim().replace(/\s+/gu,' ');
+  const explicit=readFormLabel(title);
   const captionMatch=title.match(/^(Prismana Form|Basic Form|Форма призманы|Базовая форма|[\p{L}]{2,7} form)(?:\s*[-–·:]\s*(.+))?$/iu);
-  if(!captionMatch)return null;
-  const [,prefix,suffix]=captionMatch;
+  if(!captionMatch && !explicit)return null;
+  const [,prefix,suffix]=captionMatch||title.match(/^([^-–·:]+?)(?:\s*[-–·:]\s*(.+))?$/u)||[];
   const basic=/^(Basic Form|Базовая форма)$/iu.test(prefix);
   const clipped=/\bPrismana\b/iu.test(menu) && /mana form$/iu.test(prefix);
   const prism=/^(Prismana Form|Форма призманы)$/iu.test(prefix) || clipped;
-  if(!prism && !basic && !/\bPrismana\b/iu.test(menu))return null;
+  if(!explicit && !prism && !basic && !/\bPrismana\b/iu.test(menu))return null;
   if(suffix && !/^(?:(?:Dazzling|Shadow) )?(?:Sparkling|Umbral|Сияющ[а-я]+|Мрачн[а-я]+)$/iu.test(suffix))return null;
-  const form=prism?'Prismana':basic?'Базовая форма':'Облик со снимка';
+  const form=prism?'Prismana':explicit||'Облик со снимка';
   const bitmap=await createImageBitmap(file);
   try {
     const canvas=document.createElement('canvas');

@@ -276,7 +276,8 @@ async function recognize(file, catalog, category, valid, update, framesSeen, map
     const regular=await regularBox(source,references,valid,boxes);
     if(!valid()) return null;
     // Storage tabs at the sides can have the same badge as a real portrait.
-    const central=boxes.filter(b=>Math.abs(b.x+b.width/2-source.width/2)<=source.height*.37);
+    const center=regular[0]?.center??source.width/2;
+    const central=boxes.filter(b=>Math.abs(b.x+b.width/2-center)<=source.height*.37);
     if(regular.length>=4 && regular.length>=central.length*.75) {
       const groups=new Map();
       for(const box of regular) {
@@ -285,7 +286,7 @@ async function recognize(file, catalog, category, valid, update, framesSeen, map
         groups.get(entry.id).boxes.push(box);
       }
       for(const box of boxes) {
-        if(inBox(box,source,regular[0].origin,regular[0].shift) && !regular.some(b=>overlaps(b,box))) {
+        if(inBox(box,source,regular[0].origin,regular[0].shift,center) && !regular.some(b=>overlaps(b,box))) {
           const [unknown]=groupPortraits(source,[box],references,[]);
           groups.set(box,unknown);
         }

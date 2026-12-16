@@ -1,3 +1,4 @@
+import {activePortrait,pairedElements,readFormLabel} from './card-form.js';
 // The form badge follows the elemental pills. Learn the shape from the
 // green channel on an 11x11 grid, then check saturation separately.
 const badges = [
@@ -42,27 +43,17 @@ function badgeAt(data,x,y) {
   return [kind,score];
 }
 
-async function badgeKind(file) {
-  const image=await createImageBitmap(file);
-  try{
-    const {width:w,height:h}=image;
-    if(w/h<1.4 || w/h>2.5 || h<360)return null;
-    const canvas=document.createElement('canvas');
-    canvas.width=300;canvas.height=100;
-    const ctx=canvas.getContext('2d');
-    ctx.drawImage(image,w-h/2,h*220/1080,h*300/1080,h*100/1080,0,0,300,100);
-    const {data}=ctx.getImageData(0,0,300,100);
-    const hits=[];
-    for(const center of [152,217,190,126]){
-      for(let x=center-10;x<=center+10;x+=2)for(let y=39;y<=55;y+=2){
-        const hit=badgeAt(data,x,y);
-        if(hit)hits.push([...hit,x,y]);
-      }
+function badgeKind(data){
+  const hits=[];
+  for(const center of [152,217,190,126]){
+    for(let x=center-10;x<=center+10;x+=2)for(let y=39;y<=55;y+=2){
+      const hit=badgeAt(data,x,y);
+      if(hit)hits.push(hit);
     }
-    const best=hits.sort((a,b)=>b[1]-a[1])[0];
-    if(!best || hits.some(hit=>hit[0]!==best[0] && best[1]-hit[1]<.04))return null;
-    return best[0];
-  }finally{image.close();}
+  }
+  const best=hits.sort((a,b)=>b[1]-a[1])[0];
+  if(!best || hits.some(hit=>hit[0]!==best[0] && best[1]-hit[1]<.04))return null;
+  return best[0];
 }
 
 function distance(a,b){
@@ -114,12 +105,48 @@ function species(forms,heading,info,allowApproximate){
 }
 
 export async function identifyCard(file,forms,heading,info){
-  if(!forms.length || (!heading && !info))return [];
-  const kind=await badgeKind(file);
-  const names=species(forms,heading,info,Boolean(kind));
-  const options=forms.filter(f=>names.has(f.en||f.name));
-  if(names.size!==1 || !kind)return options;
-  return options.filter(f=>kind==='forest'?f.form==='Форма леса':f.kind===kind);
+  if(!forms.length)return [];
+  const image=await createImageBitmap(file);
+  try{
+    const {width:w,height:h}=image;
+    let kind,pair;
+    if(w/h>=1.4 && w/h<=2.5 && h>=350){
+      const canvas=document.createElement('canvas');
+      canvas.width=300;canvas.height=100;
+      const ctx=canvas.getContext('2d');
+      ctx.drawImage(image,w-h/2,h*220/1080,h*300/1080,h*100/1080,0,0,300,100);
+      const {data}=ctx.getImageData(0,0,300,100);
+      kind=badgeKind(data);
+      pair=pairedElements(data);
+    }
+    const names=species(forms,heading,info,Boolean(kind));
+    const options=forms.filter(f=>names.has(f.en||f.name));
+    if(names.size>1)return options;
+    const label=readFormLabel(heading+'\n'+info);
+    if(label && options.length)return options.filter(f=>f.form===label);
+    if(!options.length){
+      if(!kind && !pair)return [];
+      const match=await activePortrait(image,forms);
+      if(!match || (kind && (kind==='forest'?match.kind!=='region':match.kind!==kind)))return [];
+      if(pair && !pair.every(el=>match.elements?.includes(el)))return [];
+      return [match];
+    }
+    const paired=pair?options.filter(f=>pair.every(el=>f.elements?.includes(el))):[];
+    if(kind && kind!=='forest'){
+      const marked=options.filter(f=>f.kind===kind);
+      if(paired.length && !marked.some(f=>paired.includes(f)))return [];
+      return marked;
+    }
+    if(options.length===1)return kind==='forest' && options[0].kind!=='region'?[]:options;
+    const portrait=w/h>=1.4 && w/h<=2.5 && h>=350?await activePortrait(image,options):null;
+    if(portrait){
+      if(paired.length && !paired.includes(portrait))return options;
+      if(kind==='forest' && portrait.kind!=='region')return options;
+      return [portrait];
+    }
+    if(paired.length===1 && (!kind || paired[0].kind==='region'))return paired;
+    return options;
+  }finally{image.close();}
 }
 
 // Only use stable innate values to distinguish duplicate forms. A missing

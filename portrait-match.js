@@ -116,36 +116,43 @@ export async function regularBox(source,references,valid,boxes) {
       if(moved.length>regular.length)regular=moved;
     }
   }
-  if(!valid() || start===null || regular.length>=Math.max(4,boxes.length*.8)) return regular;
-  const compact=await matchGrid(source,references,valid,start);
-  return compact.length>regular.length ? compact : regular;
+  if(valid() && start!==null && regular.length<Math.max(4,boxes.length*.8)){
+    const compact=await matchGrid(source,references,valid,start);
+    if(compact.length>regular.length)regular=compact;
+  }
+  // The item-use screen places the same honeycomb in the left half.
+  // Never combine hits from different grids.
+  if(valid() && regular.length<4 && w/h>=1.65){
+    const left=await matchGrid(source,references,valid,null,0,w/4);
+    if(left.length>=4)return left;
+  }
+  return regular;
 }
 
-async function matchGrid(source,references,valid,start,shift=0) {
+async function matchGrid(source,references,valid,start,shift=0,center=source.width/2) {
   const {width:w,height:h}=source;
   if(w/h<1.38 || w/h>2.45) return [];
   const found=[];
+  const active=shift===0 && center===w/2?selectedSlot(source):null;
   for(let row=0;row<5;row++) {
     const cols=start===null ? 6-Math.abs(row-2) : 6;
     const cy=start===null ? shift+h*(.188+row*.1465) : start+row*h*.1635;
     if(cy<h*.065 || cy>h*.922) continue;
     for(let col=0;col<cols;col++) {
-      const cx=w/2+(col-(cols-1)/2)*h*.1315;
+      const cx=center+(col-(cols-1)/2)*h*.1315;
       const sample=patch(source,cx,cy,h*.080);
       if(Math.max(...sample)-Math.min(...sample)<55) continue;
-      const ranks=[];
-      for(const {entry,portraits} of references) if(portraits) {
-        let score=Infinity;
-        for(const ref of portraits) score=Math.min(score,error(sample,ref));
-        ranks.push({entry,score});
+      let ranks=rankSamples([sample],references);
+      if(!ranks[1])continue;
+      if(ranks[0].score>28 || ranks[1].score-ranks[0].score<5){
+        if(!active || active.compact!==(start!==null) || active.row!==row || active.col!==col)continue;
+        ranks=portraitRank(source,active,references);
+        if(ranks[0].score>25 || ranks[1].score-ranks[0].score<7)continue;
       }
-      ranks.sort((a,b)=>a.score-b.score);
       const [best,second]=ranks;
-      if(!second) continue;
-      if(best.score>28 || second.score-best.score<5) continue;
       const size=Math.round(h*.115);
       found.push({x:Math.round(cx-size/2),y:Math.round(cy-h*.06),width:size,height:Math.round(h*.137),
-        origin:start, shift, identity:best.entry, margin:second.score-best.score, suggestions:ranks.slice(0,4).map(r=>r.entry)});
+        origin:start, shift, center, identity:best.entry, margin:second.score-best.score, suggestions:ranks.slice(0,4).map(r=>r.entry)});
     }
     await new Promise(resolve=>setTimeout(resolve,0));
     if(!valid()) return [];
@@ -154,12 +161,65 @@ async function matchGrid(source,references,valid,start,shift=0) {
 }
 
 // A party sidebar and the next-page arrow can look like power badges.
-export function inBox(box,source,start,shift=0) {
+export function inBox(box,source,start,shift=0,center=source.width/2) {
   const h=source.height, x=box.x+box.width/2, y=box.y+box.height*.44;
   const first=start??(h*.188+shift), pitch=h*(start===null ? .1465 : .1635);
   const row=Math.round((y-first)/pitch);
   if(row<0 || row>=5 || Math.abs(y-first-row*pitch)>h*.045) return false;
   const cols=start===null ? 6-Math.abs(row-2) : 6;
-  const col=(x-source.width/2)/(h*.1315)+(cols-1)/2;
+  const col=(x-center)/(h*.1315)+(cols-1)/2;
   return col>=-.3 && col<=cols-.7 && Math.abs(col-Math.round(col))<.3;
+}
+
+// A selected box slot has a bright outer hexagon. Check both vertical
+// edges and the sloped top independently of the creature's colour.
+export function selectedSlot(source){
+  const {width:w,height:h,data}=source;
+  const light=(x,y)=>{
+    const i=4*(Math.round(y)*w+Math.round(x));
+    return Math.min(data[i],data[i+1],data[i+2]);
+  };
+  const scores=[];
+  for(const compact of [false,true])for(let row=0;row<5;row++){
+    const cols=compact ? 6 : 6-Math.abs(row-2);
+    for(let col=0;col<cols;col++){
+      const cx=w/2+(col-(cols-1)/2)*h*.1315;
+      const cy=h*(compact ? .173+row*.1635 : .188+row*.1465);
+      let hits=0,edges=0;
+      for(const side of [-1,1]){
+        for(let i=0;i<8;i++){
+          const y=cy+(i*5-21)*h/900;
+          let bright=0;
+          for(let d=51;d<=58;d++)bright=Math.max(bright,light(cx+side*d*h/900,y));
+          if(bright>205 && bright-light(cx+side*45*h/900,y)>12)hits++;
+          if(bright>220 && bright-light(cx+side*64*h/900,y)>20)edges++;
+          const x=cx+side*(i*5+5)*h/900;
+          const top=cy+((i*5+5)*.57-69)*h/900;
+          bright=0;
+          for(let d=-4;d<=4;d++)bright=Math.max(bright,light(x,top+d*h/900));
+          if(bright>205 && bright-light(x,top+10*h/900)>12)hits++;
+        }
+      }
+      scores.push({cx,cy,hits:hits+edges,row,col,compact});
+    }
+  }
+  scores.sort((a,b)=>b.hits-a.hits);
+  const [best]=scores;
+  const rival=scores.find(s=>Math.hypot(s.cx-best.cx,s.cy-best.cy)>h*.06);
+  return best.hits>=21 && best.hits-rival.hits>=5?best:null;
+}
+
+export function portraitRank(source,slot,references){
+  // The white selection rim lifts and enlarges the portrait a little.
+  const samples=[-.011,-.006].map(dy=>
+    patch(source,slot.cx-source.height/900,slot.cy+source.height*dy,source.height*.080));
+  return rankSamples(samples,references);
+}
+
+function rankSamples(samples,references){
+  return references.filter(r=>r.portraits).map(({entry,portraits})=>{
+    let score=Infinity;
+    for(const sample of samples)for(const ref of portraits)score=Math.min(score,error(sample,ref));
+    return {entry,score};
+  }).sort((a,b)=>a.score-b.score);
 }

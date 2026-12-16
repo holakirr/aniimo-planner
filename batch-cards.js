@@ -95,7 +95,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
     const candidates=pets.filter(p=>ids.has(p.formId));
     const names=[...new Set(matches.map(f=>f.name))].join(', ');
     const chosen=chooseInstance(candidates,matches,stats);
-    if(!look)row.append(element('p',!textRead?'Текст не прочитан. Выбери экземпляр вручную.':
+    if(!look)row.append(element('p',!textRead && !names?'Текст не прочитан. Выбери экземпляр вручную.':
       !names?'Имя не распознано. Выбери экземпляр вручную.':
       matches.length>1?names+' · уточни форму и экземпляр.':
       names+' · '+matches[0].form+(chosen?'':
