@@ -248,7 +248,9 @@ export function renderPersonalAdvice(host,pets,forms,plan,staffing){
     block.append(node('summary',label+' · '+(rows[0]?.title||'нет подбора')),node('p',rows.length?method:empty));
     for(const [index,row] of rows.entries()){
       if(index)block.append(node('strong',row.title));
-      block.append(node('p',row.why));
+      const link=node('a','Открыть карточку');
+      link.href='#roster?card='+encodeURIComponent(row.id);
+      block.append(node('p',row.why),link);
     }
     host.append(block);
   }
