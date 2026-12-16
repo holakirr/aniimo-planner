@@ -1,4 +1,5 @@
 import {getJobs} from './staffing.js';
+import {batchCards} from './batch-cards.js';
 import {cardReader} from './card-reader.js';
 import {renderPersonalAdvice} from './pet-advice.js';
 import {canWorkAtBase, carrying, hasWorkTalent, isBattleReserve, talentEffects, workRank, workTalentContexts} from './roster-recommendations.js';
@@ -94,6 +95,13 @@ export async function getCatalogCandidates() {
   }));
 }
 
+const loadBranches=()=>fetch(new URL('./evolution.json',import.meta.url)).then(r=>r.ok?r.json():null).catch(()=>null);
+
+export async function renderPlanPicks(panel,plan,jobs){
+  const [forms,branches]=await Promise.all([catalog(),loadBranches()]);
+  renderPersonalAdvice(panel,records(),new Map(forms.map(form=>[form.id,form])),plan,jobs,branches);
+}
+
 export async function renderRoster(root) {
   if (!document.querySelector('link[data-roster-style]')) {
     const stylesheet = document.createElement('link');
@@ -105,7 +113,7 @@ export async function renderRoster(root) {
   const mounted = h('section', undefined, 'roster');
   root.replaceChildren(mounted);
   mounted.setAttribute('aria-label', 'Анимо');
-  const evolutionData=fetch(new URL('./evolution.json',import.meta.url)).then(r=>r.ok?r.json():null).catch(()=>null);
+  const evolutionData=loadBranches();
   let forms, getBasePlan, jobsData;
   try {
     [forms, {getBasePlan}, jobsData] = await Promise.all([catalog(), import('./base.js'),getJobs().catch(()=>null)]);
@@ -575,11 +583,17 @@ export async function renderRoster(root) {
     if(!pets.length)tabs.append(btn('Загрузить коллекцию',()=>input.click(),'primary'));
     suggestions.replaceChildren();
     suggestions.hidden=tab!=='Коллекция'||!pets.length;
-    if(!suggestions.hidden)renderPersonalAdvice(suggestions,pets,byId,getBasePlan(),jobsData);
+    if(!suggestions.hidden)renderPersonalAdvice(suggestions,pets,byId,getBasePlan(),jobsData,branches);
     if(tab==='Коллекция'||tab==='Каталог'){
       const upload=h('a','Импорт из бокса');
       upload.href='#sync?box=1';
       tabs.append(upload);
+      if(tab==='Коллекция' && pets.length) tabs.append(btn('Скриншоты характеристик',()=>{
+        batchCards(mounted,records(),byId,individualStats,changeCollection,status,count=>{
+          draw();
+          status.textContent='Обновлено карточек · '+count;
+        });
+      }));
     }
     filters.replaceChildren();
     if (tab==='Отбор'||tab==='Эволюция'||tab==='Боевой отряд') return recommendations(pets);

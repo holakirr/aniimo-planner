@@ -188,8 +188,47 @@ function specialists(pool,forms,plan,staffing,notes){
   return base;
 }
 
-export function personalAdvice(pets,forms,plan,staffing){
-  const result={battle:[],develop:[],base:[],notes:[]};
+function transition(description,step,branches,level){
+  const cost=Object.entries(step.items).map(([id,count])=>(branches.items[id]?.name||id)+' × '+count);
+  return [description,'от ур. '+step.level,
+    level==null?null:level<step.level?'осталось уровней '+(step.level-level):'уровень подходит',
+    ...cost,...step.conditions,step.initial && 'При первой эволюции в эту форму · '+step.initial]
+    .filter(Boolean).join(' · ');
+}
+
+function localEvolution(pets,forms,branches){
+  if(!branches?.paths)return [];
+  const seen=new Set(), suggestions=[];
+  for(const pet of pets.filter(localCard).sort((a,b)=>(b.level||0)-(a.level||0))){
+    if(seen.has(pet.formId) || !forms.has(pet.formId))continue;
+    const steps=branches.paths[branches.forms?.[pet.formId]||pet.formId];
+    if(!Array.isArray(steps)||!steps.length)continue;
+    seen.add(pet.formId);
+    const paths=steps.map(step=>{
+      const target=forms.get(step.to);
+      const description=[target?.name||step.to,target?.form].filter(Boolean).join(' · ');
+      return transition(description,step,branches,null);
+    });
+    suggestions.push(choice(pet,'По справочнику',
+      paths.join(' / ')+'. Проверь в игре доступность ветки, требования и запас предметов.'));
+  }
+  return suggestions;
+}
+
+function evolutionAdvice(row,forms,branches){
+  const {pet,next}=row;
+  const steps=branches?.paths?.[branches.forms?.[pet.formId]||pet.formId]||[];
+  const targets=pet.nextForms?.filter(t=>t?.templateId && String(t.templateId)!==pet.formId)||[];
+  const paths=next.map((description,i)=>{
+    const step=steps.find(s=>s.to===String(targets[i]?.templateId));
+    if(!step || !forms.has(step.to))return description+' · проверь условия в игре';
+    return transition(description,step,branches,pet.level);
+  });
+  return choice(pet,'Ур. '+pet.level,paths.join(' / '));
+}
+
+export function personalAdvice(pets,forms,plan,staffing,branches){
+  const result={battle:[],develop:[],base:[],review:[],evolve:[],notes:[]};
   const {notes}=result;
   const ids=new Set();
   if(!(forms instanceof Map)||!Array.isArray(plan?.workers)||!Array.isArray(pets)||!pets.every(p=>
@@ -220,7 +259,29 @@ export function personalAdvice(pets,forms,plan,staffing){
     const pet=byId.get(id);
     if(pet.level && knownTotal(pet)!==null)keep.add(id);
   }
-  result.base=specialists(available.filter(p=>free(p)&&!keep.has(p.id)),forms,plan,staffing,notes);
+  const rows=selectAniimo(current,forms,plan);
+  const reviewIds=new Set(rows.filter(r=>r.review).map(r=>r.pet.id));
+  result.base=specialists(available.filter(p=>free(p)&&!keep.has(p.id)&&!reviewIds.has(p.id)),forms,plan,staffing,notes);
+  const protectedIds=new Set([...keep,...picks.keys(),...result.base.map(row=>row.id)]);
+  for(const row of rows){
+    const {pet,better}=row;
+    if(!free(pet) || pet.protectionUnknown!==false || pet.favorite!==false ||
+      pet.rare!==false || pet.enhanced!==false || row.form?.kind!=='basic' || busy.has(pet.id))continue;
+    if(row.review && !protectedIds.has(pet.id) && !reviewIds.has(better.pet.id)){
+      const item=choice(pet,'Проверить перед отпусканием',
+        'Оставь '+identity(better.pet)+'. Уровень '+better.pet.level+' против '+pet.level+
+        ', сумма параметров '+better.total+' против '+row.total+
+        '. Характер и таланты совпадают. Каждый параметр и рабочий навык не ниже.');
+      result.review.push({...item,other:better.pet.id});
+    }
+    if(row.evolve && (row.count===1 || row.runner && row.total>row.runner.total) &&
+      !result.base.some(r=>r.id===pet.id)){
+      result.evolve.push(evolutionAdvice(row,forms,branches));
+    }
+  }
+  const replacements=new Set(result.review.map(item=>item.other));
+  result.evolve=result.evolve.filter(item=>!replacements.has(item.id));
+  result.evolve.push(...localEvolution(current,forms,branches));
   if(available.some(localCard))notes.push('Для локальных карточек проверь назначение в игре. Метка «Для боя» исключает анимо из подбора на базу.');
   if(current.length<pets.length)notes.push('Вне последнего снимка · '+(pets.length-current.length)+'.');
   if(available.length<current.length)notes.push('Заняты или доступность не подтверждена · '+(current.length-available.length)+'.');
@@ -229,8 +290,8 @@ export function personalAdvice(pets,forms,plan,staffing){
   return result;
 }
 
-export function renderPersonalAdvice(host,pets,forms,plan,staffing){
-  const advice=personalAdvice(pets,forms,plan,staffing);
+export function renderPersonalAdvice(host,pets,forms,plan,staffing,branches){
+  const advice=personalAdvice(pets,forms,plan,staffing,branches);
   function node(tag,text){
     const el=document.createElement(tag);
     el.textContent=text;
@@ -241,7 +302,9 @@ export function renderPersonalAdvice(host,pets,forms,plan,staffing){
   for(const [key,label,method,empty] of [
     ['battle','Для боя','По одному кандидату на роль. Сначала сравниваем уровень, затем подходящие таланты, личный параметр и показатель формы. Это ориентир без учёта противника.','Нет доступных кандидатов с известной ролью.'],
     ['develop','Кого развивать','Сравниваем сумму параметров внутри формы. Выше в списке те, кто сильнее опережает ближайшего дубля. Характер и эффекты талантов в сумму не входят.','Нет доступных дублей с подтверждённым преимуществом по сумме параметров.'],
-    ['base','Для базы','Сначала подбираем специалистов для работ, где меньше всего кандидатов. При равном ранге учитываем рабочий талант. Боевой резерв, кандидаты на развитие и бойцы с известным уровнем и шестью параметрами исключены. Проверь требования рецепта.','Нет свободных специалистов. Проверь метки «Для боя» и план базы.']
+    ['evolve','Кому проверить эволюцию','Для снимка выбираем единственный экземпляр или лидера по сумме параметров. Для локальных карточек показываем ветки из справочника один раз на форму. Сверь изменения рабочих навыков.','Нет подходящих переходов в снимке или справочнике.'],
+    ['review','Кандидаты на отпускание','Сравниваем только обычные формы с полными данными. Для каждого дубля есть свободная замена. Перед отпусканием сверь оба экземпляра в игре.','Нет дублей с подтверждённой свободной заменой. Проверь полноту снимка, назначения и резерв.'],
+    ['base','Для базы','Сначала подбираем специалистов для работ, где меньше всего кандидатов. При равном ранге учитываем рабочий талант. Дубли на проверке, боевой резерв, кандидаты на развитие и бойцы с известным уровнем и шестью параметрами исключены. Проверь требования рецепта.','Нет свободных специалистов. Проверь метки «Для боя» и план базы.']
   ]){
     const rows=advice[key];
     const block=document.createElement('details');
@@ -251,6 +314,11 @@ export function renderPersonalAdvice(host,pets,forms,plan,staffing){
       const link=node('a','Открыть карточку');
       link.href='#roster?card='+encodeURIComponent(row.id);
       block.append(node('p',row.why),link);
+      if(row.other){
+        const replacement=node('a','Открыть замену');
+        replacement.href='#roster?card='+encodeURIComponent(row.other);
+        block.append(' · ',replacement);
+      }
     }
     host.append(block);
   }

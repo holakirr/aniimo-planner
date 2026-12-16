@@ -17,6 +17,22 @@ function node(tag,text) {
   return part;
 }
 
+export async function readCard(image,signal,forms) {
+  const [stats,words]=await Promise.all([scanStats(image),cardText(image,signal).catch(()=>null)]);
+  const [heading='',bonus='',info='']=words||[];
+  const names=new Set((heading+' '+info).toLowerCase().split(/[^\p{L}]+/u));
+  const matches=forms.filter(p=>[p.en,p.name].some(n=>n?.length>=4 && names.has(n.toLowerCase())));
+  const talents=/personality|характер|талант|talents/i.test(bonus)
+    ? traits.filter(([pattern])=>pattern.test(bonus)).map(([,value])=>value) : [];
+  const rarity=info.match(/(?:rarity|редкость)\s*[:·-]?\s*(common|sparkling|prismana|alpha|umbral|обычн[а-я]+|призматическ[а-я]+|альфа|сияющ[а-я]+)/iu);
+  return {stats,matches,talents,rarity:rarity?.[1],textRead:Boolean(words)};
+}
+
+export function addTalents(existing,labels) {
+  const additions=labels.filter(name=>!existing.toLowerCase().includes(name.toLowerCase()));
+  return [existing,...additions].filter(Boolean).join(', ');
+}
+
 export function cardReader(dialog,form,forms,fields) {
   const panel=node('section','');
   panel.className='card-reader';
@@ -47,11 +63,9 @@ export function cardReader(dialog,form,forms,fields) {
     choose.disabled=true;
     status.textContent='Читаем на устройстве. При первом запуске загрузятся языковые файлы и модуль распознавания (около 12 МБ).';
     try {
-      const [stats,words]=await Promise.all([scanStats(image),cardText(image,job.signal).catch(()=>null)]);
+      const {stats,matches,talents,rarity,textRead}=await readCard(image,job.signal,forms);
       if(!panel.isConnected)return;
-      const [heading='',bonus='',info='']=words||[];
-      const names=new Set((heading+' '+info).toLowerCase().split(/[^\p{L}]+/u));
-      const match=forms.find(p=>[p.en,p.name].some(n=>n?.length>=4 && names.has(n.toLowerCase())));
+      const match=matches[0];
       const mismatch=match && match.name!==form.name;
       const values=[];
       function offer(input,label,v) {
@@ -65,16 +79,10 @@ export function cardReader(dialog,form,forms,fields) {
       }
       offer(fields.level,'Уровень',stats.level);
       stats.individual?.forEach((value,i)=>offer(fields.individual[i],fields.labels[i],value));
-      if(/personality|характер|талант|talents/i.test(bonus)){
-        const labels=traits.filter(([pattern])=>pattern.test(bonus)).map(([,value])=>value);
-        const existing=fields.talents.value;
-        const additions=labels.filter(name=>!existing.toLowerCase().includes(name.toLowerCase()));
-        const updated=[existing,...additions].filter(Boolean).join(', ');
-        if(additions.length && updated.length<=fields.talents.maxLength)offer(fields.talents,'Таланты',updated);
-      }
-      const rarity=info.match(/(?:rarity|редкость)\s*[:·-]?\s*(common|sparkling|prismana|alpha|umbral|обычн[а-я]+|призматическ[а-я]+|альфа|сияющ[а-я]+)/iu);
-      if(rarity)offer(fields.rarity,'Редкость',rarity[1]);
-      const warning=words?'':' Текст не прочитан. Проверь подключение для загрузки языковых файлов.';
+      const updated=addTalents(fields.talents.value,talents);
+      if(updated.length<=fields.talents.maxLength)offer(fields.talents,'Таланты',updated);
+      offer(fields.rarity,'Редкость',rarity);
+      const warning=textRead?'':' Текст не прочитан. Проверь подключение для загрузки языковых файлов.';
       if(!values.length){
         status.textContent='Новых значений не найдено. Проверь выбранную карточку или заполни поля вручную.'+warning;
         return;

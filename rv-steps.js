@@ -69,6 +69,23 @@ function productionStep(stage, items, rv) {
   li.append(node('b',name+' × '+fmt(batches*recipe.yield)+' · '+fmt(batches)+' цикл.'),
     node('span',action+' · '+station+' · '+entry.recipe.name+
       (stageSeconds===null?' · время неизвестно':' · '+formatDuration(stageSeconds))));
+  if (stage.available || stage.credited || batches*recipe.yield !== missing) {
+    li.append(node('span','На складе '+fmt(stage.available)+
+      (stage.credited?' · побочный выпуск '+fmt(stage.credited):'')+' · не хватает '+fmt(missing)));
+  }
+  const copies = Math.min(stage.stations.length,batches);
+  function location(item){
+    return /^\d+$/.test(item.instanceId) ? '№'+item.instanceId : 'X '+item.x+' / Z '+item.z;
+  }
+  if (copies) {
+    const each = Math.floor(batches/copies);
+    const extra = batches%copies;
+    for(const [i,{item}] of stage.stations.slice(0,copies).entries()){
+      li.append(node('span',location(item)+' · циклов '+fmt(each+Number(i<extra))));
+    }
+  } else if (entry.item) {
+    li.append(node('span',location(entry.item)));
+  }
   if (inputs.length) li.append(node('span','Сырьё · '+inputs.join(', ')));
   return li;
 }
@@ -101,7 +118,7 @@ export function renderUpgradeSteps(host, steps, items, plan) {
     const materials=node('ul',null,'pg-step-needs');
     for (const [id,n] of Object.entries(level.needs)) {
       const have=before[id]||0;
-      materials.append(node('li',items[id].name+' × '+fmt(n)+' · '+
+      materials.append(node('li',items[id].name+' · на складе '+fmt(have)+' из '+fmt(n)+' · '+
         (have>=n?'есть в запасе':'добрать '+fmt(n-have)),have>=n?'pg-done':''));
     }
     detail.append(materials);

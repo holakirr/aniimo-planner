@@ -1,7 +1,7 @@
 import {supplierGuard,compareSupply} from './optimize-supply.js';
 import {renderCompareMaps} from './compare-map.js';
 import {getJobs} from './staffing.js';
-import {getOwnedAniimo,getCatalogCandidates,getBaseCandidates} from './roster.js';
+import {renderPlanPicks,getOwnedAniimo,getCatalogCandidates,getBaseCandidates} from './roster.js';
 import {hasWorkTalent} from './roster-recommendations.js';
 import {limits} from './crew.js';
 import {rates,rateInput,hourlyReport,hourly,deliveryAdvice,compareOutput} from './analytics-flow.js';
@@ -268,7 +268,8 @@ export function openOptimizer(plan,context,commit){
   dialog.showModal();
   let proposal,ctx,stamp,ready=false,loadError='';
   const progressKey='aniimo.companion.progression.v1';
-  const version=()=>JSON.stringify([getOwnedAniimo(),localStorage.getItem(progressKey)]);
+  const petsKey='aniimo.companion.collection.v1';
+  const version=()=>JSON.stringify([localStorage.getItem(petsKey),localStorage.getItem(progressKey)]);
   function reset(){
     proposal=null;save.hidden=true;run.hidden=false;
     productLabel.hidden=goal.value!=='product';
@@ -343,6 +344,28 @@ export function openOptimizer(plan,context,commit){
       section(results,'Состав',team,team.length<5);
       section(results,'Обоснование',notes,true);
       results.append(node('p','Это оценка по справочникам. Реальные простои и сезонные бонусы могут изменить результат. Меняется только локальный черновик.'));
+      if(goal.value==='rv'){
+        const production=node('section');
+        results.append(production);
+        try{
+          const {renderRVProduction}=await import('./rv-production.js');
+          await renderRVProduction(production,{plan:proposal.next,data:ctx.progress,catalog:ctx.catalog});
+        }catch{
+          production.textContent='Не удалось рассчитать выпуск для следующего RV. Проверь запасы в разделе «Развитие».';
+        }
+        if(!ctx.demo){
+          const picks=node('details'),panel=node('div',undefined,'personal-picks');
+          picks.append(node('summary','Анимо с учётом предложенного состава'),panel);
+          results.append(picks);
+          try{
+            await renderPlanPicks(panel,proposal.next,ctx.jobs);
+          }catch{panel.textContent='Для подбора проверь данные в разделе «Анимо».';}
+        }
+      }
+      if(stamp!==version()){
+        fail('Коллекция или запасы изменились. Открой расчёт заново.');
+        proposal=null;return;
+      }
       results.scrollTop=0;save.hidden=!changed;run.hidden=true;
     }catch(error){fail('Не удалось рассчитать план. '+error.message);}
     finally{run.disabled=goal.disabled=product.disabled=speed.disabled=delivery.disabled=false;}

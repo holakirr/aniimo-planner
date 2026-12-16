@@ -88,11 +88,7 @@ export function planFormulas(items, byProduct, sources, plan) {
 // A consumer contributes its demand before its ingredients are planned.
 // A primary harvest contributes wood or sand before we plan extra cycles
 // specifically for that by-product. On-hand stock is consumed once per item.
-export function calculateMaterials(items, goal, stock, overrides = {}) {
-  return materialRows(items, goal, stock, overrides, new Set());
-}
-
-function materialRows(items, goal, stock, overrides, external) {
+export function calculateMaterials(items, goal, stock, overrides = {}, external = new Set()) {
   const edges = new Map();
   const recipeFor = id => external.has(id) ? undefined : overrides[id] || items[id].recipe;
   function collect(id) {
@@ -270,7 +266,7 @@ export async function renderProgression(root, { productName, recipeId, rv, targe
       const steps = upgradeSteps({
         levels:data.levels, items:data.items, from:startRV(), target:Number(state.target),
         stock:state.stock, completed:state.completed, plan, sources, rate:Number(workloadRate),
-        calculate:(needs,stock,external=new Set())=>materialRows(data.items,needs,stock,planned,external),
+        calculate:(needs,stock,external=new Set())=>calculateMaterials(data.items,needs,stock,planned,external),
       });
       renderUpgradeSteps(root.querySelector('.pg-steps'), steps, data.items, plan);
     }

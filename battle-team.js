@@ -1,3 +1,4 @@
+import {elements,matchup} from './matchups.js';
 import {isBattleReserve} from './roster-recommendations.js';
 
 // ../aniimo-manager/catalog/game-data.json → pet_data, grouped by functionId. All 253 matched forms have distinct petPrototypeId.
@@ -114,6 +115,7 @@ function card(row) {
     node('p','Ур. '+(level??'нет данных')+' · '+attributes[index]+' (инд.) '+(individual??'нет данных')),
     node('p',metric+' формы · '+(base??'нет данных'),'muted'),
     node('p',matches.length?'По роли подходят '+matches.join(', '):pet.talents?'Нет совпадений по роли':'Таланты неизвестны'));
+  for(const detail of row.details||[])el.append(node('p',detail));
   const details=node('details');
   details.append(node('summary','Таланты и параметры'));
   for (const name of String(pet.talents||'').split(/[,;\n]+/).map(t=>t.trim()).filter(Boolean)) {
@@ -137,7 +139,7 @@ function rankFighters(pets,catalog,plan) {
     seen.add(pet.id);
     if (busy.has(pet.id) || pet.location==='home') { home++; continue; }
     if (pet.missingFromSnapshot || pet.protectionUnknown || (pet.location && !['box','team'].includes(pet.location))
-      || (pet.unavailable && !isBattleReserve(pet))) { unavailable++; continue; }
+      || (pet.unavailable && pet.location!=='team')) { unavailable++; continue; }
     const form=catalog.get(pet.formId), role=roles.get(pet.formId);
     if (!form || !role) { unknown++; continue; }
     rows.push(candidate(pet,form,role));
@@ -178,11 +180,22 @@ export function renderBattleTeam(host,pets,catalog,plan,reserve) {
   const task=selector('Задача',Object.keys(tasks).map(t=>[t,t]));
   const source=selector('Кого рассматривать',[['all','Все доступные'],['reserve','Только для боя']]);
   const bar=node('div',null,'roster-filters');
-  bar.append(task.field,source.field);
+  const opponent=selector('Противник',[
+    ['','Не выбран'],...elements.map(e=>[e,e]),
+    ...[...catalog.values()].filter(f=>f.elements?.length).sort((a,b)=>a.name.localeCompare(b.name,'ru'))
+      .map(f=>[f.id,[f.name,f.form,f.elements.join(' / ')].filter(Boolean).join(' · ')])
+  ]);
+  bar.append(task.field,opponent.field,source.field);
   const method=node('details');
   method.append(node('summary','Как выбирается четвёрка'),
-    node('p','В четвёрке не повторяем формы. Сначала сравниваем уровень, затем число подходящих талантов, индивидуальный параметр и базовую характеристику формы. При равенстве предпочитаем боевой резерв. При сравнении уровня и характеристик известные значения имеют приоритет.'),
-    node('p','Приоритеты условные. Они не предсказывают итоговый урон и не учитывают противника.'));
+    node('p','В четвёрке не повторяем формы. Без противника сначала сравниваем уровень, затем число подходящих талантов, индивидуальный параметр и базовую характеристику формы. При равенстве предпочитаем боевой резерв. При сравнении уровня и характеристик известные значения имеют приоритет.'),
+    node('p','Против выбранной цели сначала берём анимо с известным уровнем. Для урона и пробития важнее преимущество в атаке, для остальных ролей важнее защита. Затем сравниваем уровень. При равном уровне ищем того, кто выдержит удар по уязвимой стихии товарища.'),
+    node('p','Берём сильнейшую стихию каждой стороны по таблице. Слабость и сопротивление взаимно компенсируются. Проверь стихию конкретного навыка в игре. Итоговый урон зависит и от других факторов.'));
+  const reference=node('a','Таблица стихий Aniimo Wiki');
+  reference.href='https://aniimowiki.dev/elements/';
+  reference.target='_blank';
+  reference.rel='noopener noreferrer';
+  method.append(reference);
   for (const [role,[index,metric,talents]] of Object.entries(priority)) {
     method.append(node('p',[names[role],talents.join(', '),attributes[index]+' (инд.)',metric+' формы'].join(' · ')));
   }
@@ -201,14 +214,19 @@ export function renderBattleTeam(host,pets,catalog,plan,reserve) {
     const undo=node('button','Вернуть исключённых ('+omitted.size+')');
     undo.type='button';
     undo.onclick=reset;
+    const target=opponent.select.value;
+    const enemy=elements.includes(target)?[target]:catalog.get(target)?.elements||[];
+    const team=[];
     for (const slot of tasks[task.select.value]) {
-      const row=pool.find(r=>!used.has(r.pet.formId) && (slot==='flex'?['SUP','ENERGY'].includes(r.role):slot===r.role));
+      const row=pool.filter(r=>!used.has(r.pet.formId) && (slot==='flex'?['SUP','ENERGY'].includes(r.role):slot===r.role))
+        .map(r=>matchup(r,enemy,team)).sort(compare)[0];
       if (!row) {
         const empty=node('div',null,'battle-card');
         empty.append(node('b',names[slot]||'Поддержка или энергия'),node('p','Нет подходящего анимо.','muted'));
         grid.append(empty);
         continue;
       }
+      team.push(row);
       used.add(row.pet.formId);
       if (!row.reserved) ids.push(row.pet.id);
       const el=card(row);
@@ -231,7 +249,7 @@ export function renderBattleTeam(host,pets,catalog,plan,reserve) {
         controls.forEach(c=>c.disabled=true);
         try {
           if (await reserve(ids)) {
-            for (const row of rows) if (ids.includes(row.pet.id)) row.reserved=true;
+            for (const row of rows) if (ids.includes(row.pet.id)) { row.reserved=true; row.key[4]=1; }
             controls.forEach(c=>c.disabled=false);
             draw();
             return;
@@ -246,6 +264,6 @@ export function renderBattleTeam(host,pets,catalog,plan,reserve) {
     result.replaceChildren(grid,actions,status);
   }
   function reset() { omitted.clear(); draw(); }
-  task.select.onchange=source.select.onchange=reset;
+  task.select.onchange=opponent.select.onchange=source.select.onchange=reset;
   draw();
 }

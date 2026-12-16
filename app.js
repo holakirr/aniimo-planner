@@ -65,7 +65,7 @@ async function openView() {
   }
   try {
     const render = await route.load();
-    if (root === activeView) await render(root, {productName: params.get('product') || undefined, facilityId: params.get('facility') || undefined, recipeId: params.get('recipe') || undefined, rv: params.get('rv') || undefined, targetRV:params.get('target') || undefined});
+    if (root === activeView) await render(root, {optimizeRV: params.get('optimize')==='rv', productName: params.get('product') || undefined, facilityId: params.get('facility') || undefined, recipeId: params.get('recipe') || undefined, rv: params.get('rv') || undefined, targetRV:params.get('target') || undefined});
   } catch (error) {
     if (root === activeView) {
       root.textContent = 'Не удалось открыть раздел. Обнови страницу, чтобы повторить загрузку.';

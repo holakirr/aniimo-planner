@@ -369,7 +369,13 @@ export async function renderSync(root) {
             preview.append(suggestions);
             try {renderPersonalAdvice(suggestions,JSON.parse(next[0]),ctx.forms,getBasePlan(),ctx.jobs);}
             catch {suggestions.textContent='Открой коллекцию, чтобы пересчитать рекомендации.';}
-            preview.append(el('p','Чтобы уточнить подбор, открой «Анимо», нажми «Изменить» на нужной карточке и загрузи её скриншот.'));
+            preview.append(el('p','Чтобы уточнить подбор, открой «Анимо» и выбери «Скриншоты характеристик».'));
+          }
+          const currentPlan=getBasePlan();
+          if((stockImport || next[0]!==raw[0]) && currentPlan.items.length && progress.levels[currentPlan.rv+1]){
+            const optimize=el('a',(currentPlan.example?'На примере · ':'')+'Оптимизировать базу для RV '+(currentPlan.rv+1));
+            optimize.href='#base?optimize=rv';
+            preview.append(optimize,el('br'));
           }
           if(stockImport) {
             const link=el('a',level?'Рассчитать производство для RV '+target:'Указать цель развития');

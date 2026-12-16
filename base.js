@@ -115,7 +115,7 @@ export function positionIssue(item, all, buildings) {
 }
 function qty(list) {return list.map(([name,n])=>name+' × '+n).join(', ');}
 const snap=n=>Math.round(n*4)/4;
-export async function renderBase(root,{facilityId}={}) {
+export async function renderBase(root,{facilityId,optimizeRV}={}) {
   const [catalog,jobs]=await Promise.all([loadCatalog(),getJobs()]), buildings=new Map(catalog.buildings.map(b=>[b.id,b])), recipes=catalog.recipes;
   let plan=getBasePlan(), selected, filter='', query='', full=Boolean(plan.audit && !facilityId), center={x:0,z:0};
   const validItems=items=>items.filter(item=>dimensions(item,buildings) && Number.isFinite(item.x) && Number.isFinite(item.z));
@@ -618,6 +618,10 @@ export async function renderBase(root,{facilityId}={}) {
     const level=el('div','bp-level');
     level.append(rv,summary);
     bar.append(level,templates,steps,analytics,optimizeButton);
+    if(optimizeRV && root.isConnected){
+      optimizeRV=false;
+      startOptimizer(plan.rv<crewLimits.length && plan.items.length?'rv':undefined);
+    }
     if(root.isConnected && files)files.replaceChildren(snapshotButton(catalog,next=>{
       if(next.workers.length>crewLimits[next.rv-1]) {
         message('Состав в снимке превышает лимит RV. Черновик остался без изменений.');

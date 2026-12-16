@@ -1,0 +1,194 @@
+import {readCard,addTalents} from './card-reader.js';
+
+function element(tag,text='',className='') {
+  const node=document.createElement(tag);
+  node.className=className;
+  node.textContent=text;
+  return node;
+}
+
+export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved) {
+  const dialog=element('dialog','','roster-dialog batch-cards');
+  const files=element('input');
+  files.type='file';
+  files.multiple=true;
+  files.accept='image/png,image/jpeg,image/webp';
+  files.hidden=true;
+  const choose=element('button','Выбрать скриншоты');
+  choose.onclick=()=>files.click();
+  const progress=element('p','Выбери до 50 полных снимков экрана с характеристиками. Снимки останутся на устройстве. При первом запуске загрузится около 12 МБ для распознавания.');
+  progress.setAttribute('role','status');
+  const rows=element('div');
+  const summary=element('p');
+  summary.setAttribute('role','status');
+  const save=element('button','Сохранить отмеченные поля','primary');
+  save.disabled=true;
+  const cancel=element('button','Отмена');
+  cancel.onclick=()=>dialog.close();
+  const controls=element('div','','toolbar');
+  controls.append(save,cancel);
+  const panel=element('section','','card-reader');
+  panel.append(element('h2','Скриншоты характеристик'),files,choose,progress,rows,summary,controls);
+  dialog.append(panel);
+  root.append(dialog);
+  dialog.showModal();
+  const job=new AbortController();
+  const urls=[];
+  const selections=new Map();
+  let scanning=false,saving=false;
+  function clear(){
+    urls.splice(0).forEach(url=>URL.revokeObjectURL(url));
+    selections.clear();
+    rows.replaceChildren();
+  }
+  dialog.oncancel=e=>{if(saving)e.preventDefault();};
+  dialog.onclose=()=>{
+    job.abort();
+    clear();
+    dialog.remove();
+  };
+
+  function update(){
+    const changes=new Map();
+    const conflicts=new Set();
+    for(const {pet,fields} of selections.values()){
+      const selected=fields.filter(f=>f.box.checked);
+      if(!selected.length)continue;
+      if(changes.has(pet.id))conflicts.add(pet.id);
+      changes.set(pet.id,{pet,selected});
+    }
+    summary.textContent=conflicts.size
+      ? 'Для одного экземпляра выбрано несколько снимков. Оставь по одному для №'+[...conflicts].join(', №')+'.'
+      : 'Карточек к сохранению · '+changes.size;
+    save.disabled=scanning || saving || !changes.size || Boolean(conflicts.size);
+    return changes;
+  }
+
+  function review(row,{stats,matches,talents,rarity,textRead}){
+    const ids=new Set(matches.map(f=>f.id));
+    const candidates=pets.filter(p=>ids.has(p.formId));
+    const names=[...new Set(matches.map(f=>f.name))].join(', ');
+    row.append(element('p',!textRead?'Текст не прочитан. Выбери экземпляр вручную.':
+      !names?'Имя не распознано. Выбери экземпляр вручную.':
+      names+' · совпадений в коллекции '+candidates.length));
+    const select=element('select');
+    select.style.minWidth='0';
+    select.style.width='100%';
+    select.setAttribute('aria-label','Экземпляр в коллекции');
+    select.add(new Option('Пропустить снимок',''));
+    for(const p of [...candidates,...pets.filter(p=>!ids.has(p.formId))]){
+      const label=[p.boxOrigin,'№'+p.id,p.name,byId.get(p.formId)?.form,p.level?'Ур. '+p.level:''].filter(Boolean).join(' · ');
+      select.add(new Option(label,p.id));
+    }
+    if(candidates.length===1 && new Set(matches.map(f=>f.name)).size===1)select.value=candidates[0].id;
+    const values=element('div');
+    row.append(select,values);
+    select.onchange=()=>{
+      selections.delete(row);
+      values.replaceChildren();
+      const pet=select.value && pets.find(p=>p.id===select.value);
+      const fields=[];
+      function offer(label,old,value,apply){
+        if(value==null || value==='' || value===old)return;
+        if(!pet){values.append(element('p',label+' · '+value));return;}
+        const line=element('label');
+        const box=element('input');
+        box.type='checkbox';
+        box.checked=old==null || old==='';
+        box.onchange=update;
+        line.append(box,document.createTextNode(label+' · '+(box.checked?'':old+' → ')+value));
+        fields.push({box,apply});
+        values.append(line);
+      }
+      offer('Уровень',pet?.level,stats.level,p=>p.level=stats.level);
+      stats.individual?.forEach((value,i)=>offer(labels[i],pet?.individual?.[i],value,p=>{
+        p.individual??=Array(labels.length).fill(null);
+        p.individual[i]=value;
+        p.individualComplete=false;
+      }));
+      offer('Редкость',pet?.rarityLabel,rarity,p=>p.rarityLabel=rarity);
+      const updated=addTalents(pet?.talents||'',talents);
+      if(updated.length<=200)offer('Таланты',pet?.talents,updated,p=>{
+        p.talents=updated;
+        p.talentsComplete=false;
+        p.talentDetails=[];
+      });
+      else values.append(element('p','Таланты не поместились в поле. Добавь их вручную.'));
+      if(!values.childElementCount)values.append(element('p','Новых значений нет.'));
+      if(pet)selections.set(row,{pet,fields});
+      update();
+    };
+    select.onchange();
+  }
+
+  files.onchange=async()=>{
+    const list=Array.from(files.files);
+    files.value='';
+    if(!list.length)return;
+    if(list.length>50){
+      progress.textContent='Выбери не больше 50 снимков за один раз. Предыдущий выбор сохранён.';
+      return;
+    }
+    clear();
+    scanning=choose.disabled=true;
+    update();
+    for(const [i,image] of list.entries()){
+      if(!dialog.open || !dialog.isConnected)return;
+      progress.textContent='Читаем снимок '+(i+1)+' из '+list.length;
+      const row=element('section','','card-reader');
+      row.append(element('strong',image.name));
+      rows.append(row);
+      if(image.size>20*1024*1024 || !files.accept.split(',').includes(image.type)){
+        row.append(element('p','Подойдут PNG, JPEG или WebP до 20 МБ.'));
+        continue;
+      }
+      try {
+        const data=await readCard(image,job.signal,[...byId.values()]);
+        if(!dialog.open || !dialog.isConnected)return;
+        const preview=element('details');
+        const img=element('img');
+        img.alt=image.name;
+        img.style.width='100%';
+        img.loading='lazy';
+        img.src=URL.createObjectURL(image);
+        urls.push(img.src);
+        preview.append(element('summary','Сверить со снимком'),img);
+        row.append(preview);
+        review(row,data);
+      }catch{row.append(element('p','Не удалось прочитать снимок.'));}
+    }
+    progress.textContent='Проверено снимков · '+list.length+'. Сверь экземпляры и отметь нужные поля. Замены нужно отметить вручную.';
+    scanning=choose.disabled=false;
+    choose.textContent='Выбрать другие снимки';
+    update();
+  };
+
+  save.onclick=async()=>{
+    const changes=update();
+    if(save.disabled)return;
+    saving=cancel.disabled=choose.disabled=rows.inert=true;
+    update();
+    try {
+      const saved=await changeCollection(current=>{
+        if(!dialog.open || !dialog.isConnected)return null;
+        for(const [id,{pet,selected}] of changes){
+          const found=current.filter(p=>p.id===id);
+          if(found.length!==1 || JSON.stringify(found[0])!==JSON.stringify(pet)){
+            status.textContent='Карточка №'+id+' изменилась. Закрой окно и загрузи снимки заново.';
+            return null;
+          }
+          for(const field of selected)field.apply(found[0]);
+        }
+        return current;
+      });
+      if(saved){
+        dialog.close();
+        onSaved(changes.size);
+      }else progress.textContent=status.textContent;
+    }catch{progress.textContent='Не удалось сохранить изменения.';}
+    finally{
+      saving=cancel.disabled=choose.disabled=rows.inert=false;
+      update();
+    }
+  };
+}
