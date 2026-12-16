@@ -185,6 +185,8 @@ export function renderBattleTeam(host,pets,catalog,plan,reserve) {
     ...[...catalog.values()].filter(f=>f.elements?.length).sort((a,b)=>a.name.localeCompare(b.name,'ru'))
       .map(f=>[f.id,[f.name,f.form,f.elements.join(' / ')].filter(Boolean).join(' · ')])
   ]);
+  opponent.field.classList.add('battle-opponent');
+  opponent.select.setAttribute('aria-label','Противник');
   bar.append(task.field,opponent.field,source.field);
   const method=node('details');
   method.append(node('summary','Как выбирается четвёрка'),

@@ -50,3 +50,5 @@
   .roster-tabs>button:last-child {margin:0}
   .roster-tabs>button:last-child:nth-child(odd) {grid-column:1/-1}
 }
+.roster-filters .battle-opponent {flex:2 1 17rem;min-width:0;max-width:100%;grid-template-columns:minmax(0,1fr)}
+.battle-opponent select {width:100%;min-width:0;text-overflow:ellipsis}
