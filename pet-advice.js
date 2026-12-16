@@ -1,4 +1,4 @@
-import {selectAniimo} from './selection.js';
+import {selectAniimo,hasSpecialRarity} from './selection.js';
 import {rolePicks} from './battle-team.js';
 import {hasWorkTalent, individualTotal, workTalentContexts, isBattleReserve} from './roster-recommendations.js';
 
@@ -266,7 +266,7 @@ export function personalAdvice(pets,forms,plan,staffing,branches){
   for(const row of rows){
     const {pet,better}=row;
     if(!free(pet) || pet.protectionUnknown!==false || pet.favorite!==false ||
-      pet.rare!==false || pet.enhanced!==false || row.form?.kind!=='basic' || busy.has(pet.id))continue;
+      pet.rare!==false || hasSpecialRarity(pet) || pet.enhanced!==false || row.form?.kind!=='basic' || busy.has(pet.id))continue;
     if(row.review && !protectedIds.has(pet.id) && !reviewIds.has(better.pet.id)){
       const item=choice(pet,'Проверить перед отпусканием',
         'Оставь '+identity(better.pet)+'. Уровень '+better.pet.level+' против '+pet.level+
@@ -281,7 +281,7 @@ export function personalAdvice(pets,forms,plan,staffing,branches){
   }
   const replacements=new Set(result.review.map(item=>item.other));
   result.evolve=result.evolve.filter(item=>!replacements.has(item.id));
-  result.evolve.push(...localEvolution(current,forms,branches));
+  result.evolve.push(...localEvolution(available.filter(p=>free(p) && !hasSpecialRarity(p) && !p.favorite && !p.enhanced),forms,branches));
   if(available.some(localCard))notes.push('Для локальных карточек проверь назначение в игре. Метка «Для боя» исключает анимо из подбора на базу.');
   if(current.length<pets.length)notes.push('Вне последнего снимка · '+(pets.length-current.length)+'.');
   if(available.length<current.length)notes.push('Заняты или доступность не подтверждена · '+(current.length-available.length)+'.');
@@ -302,7 +302,7 @@ export function renderPersonalAdvice(host,pets,forms,plan,staffing,branches){
   for(const [key,label,method,empty] of [
     ['battle','Для боя','По одному кандидату на роль. Сначала сравниваем уровень, затем подходящие таланты, личный параметр и показатель формы. Это ориентир без учёта противника.','Нет доступных кандидатов с известной ролью.'],
     ['develop','Кого развивать','Сравниваем сумму параметров внутри формы. Выше в списке те, кто сильнее опережает ближайшего дубля. Характер и эффекты талантов в сумму не входят.','Нет доступных дублей с подтверждённым преимуществом по сумме параметров.'],
-    ['evolve','Кому проверить эволюцию','Для снимка выбираем единственный экземпляр или лидера по сумме параметров. Для локальных карточек показываем ветки из справочника один раз на форму. Сверь изменения рабочих навыков.','Нет подходящих переходов в снимке или справочнике.'],
+    ['evolve','Кому проверить эволюцию','Для снимка выбираем единственный экземпляр или лидера по сумме параметров. Для локальных карточек показываем ветки из справочника один раз на форму. Сверь изменения рабочих навыков.','Нет подтверждённых веток для свободных анимо. Проверь занятость и метки «Для боя».'],
     ['review','Кандидаты на отпускание','Сравниваем только обычные формы с полными данными. Для каждого дубля есть свободная замена. Перед отпусканием сверь оба экземпляра в игре.','Нет дублей с подтверждённой свободной заменой. Проверь полноту снимка, назначения и резерв.'],
     ['base','Для базы','Сначала подбираем специалистов для работ, где меньше всего кандидатов. При равном ранге учитываем рабочий талант. Дубли на проверке, боевой резерв, кандидаты на развитие и бойцы с известным уровнем и шестью параметрами исключены. Проверь требования рецепта.','Нет свободных специалистов. Проверь метки «Для боя» и план базы.']
   ]){

@@ -222,11 +222,13 @@ function persist(raw,next) {
   }
 }
 export async function renderSync(root) {
+  const evolution=fetch('./evolution.json').then(r=>r.ok?r.json():null).catch(()=>null);
   const [catalog,forms,progress,jobs]=await Promise.all(['buildings','pets','progression','staffing'].map(async name=>{
     const r=await fetch('./'+name+'.json');
     if(!r.ok) throw Error();
     return r.json();
   }));
+  const branches=await evolution;
   const ctx={jobs,recipes:catalog.recipes,materials:progress.items,buildings:new Map(catalog.buildings.map(b=>[b.id,b])),forms:new Map(forms.map(p=>[p.id,p]))};
   const page=el('div','','an-page'),upload=panel('Файл JSON'),screen=el('section','','an-panel'),preview=panel('Сверка');
   preview.hidden=true;
@@ -367,7 +369,7 @@ export async function renderSync(root) {
           if(next[0] && next[0]!==raw[0]){
             const suggestions=el('div','','personal-picks');
             preview.append(suggestions);
-            try {renderPersonalAdvice(suggestions,JSON.parse(next[0]),ctx.forms,getBasePlan(),ctx.jobs);}
+            try {renderPersonalAdvice(suggestions,JSON.parse(next[0]),ctx.forms,getBasePlan(),ctx.jobs,branches);}
             catch {suggestions.textContent='Открой коллекцию, чтобы пересчитать рекомендации.';}
             preview.append(el('p','Чтобы уточнить подбор, открой «Анимо» и выбери «Скриншоты характеристик».'));
           }

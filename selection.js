@@ -15,6 +15,11 @@ function signature(p) {
   return JSON.stringify([p.natureId, p.talentDetails.map(t => [t.id, t.values]).sort()]);
 }
 
+export function hasSpecialRarity(p) {
+  const label=String(p.rarityLabel??'').trim();
+  return Boolean(p.rare || (label && !/^(?:common|обычн(?:ая|ый|ое))$/iu.test(label)));
+}
+
 function protections(p, form, workers, complete) {
   const reasons = new Set(Array.isArray(p.protectedReasons) ? p.protectedReasons : []);
   if (p.battleTeam || p.location === 'team') reasons.add('Боевой отряд');
@@ -24,7 +29,7 @@ function protections(p, form, workers, complete) {
   if (p.location === 'camp') reasons.add('В лагере');
   if (p.location === 'explore') reasons.add('В экспедиции');
   if (p.favorite) reasons.add('В избранном');
-  if (p.rare) reasons.add('Редкая форма');
+  if (hasSpecialRarity(p)) reasons.add(p.rare?'Редкая форма':'Проверь редкость');
   if (!form?.kind) reasons.add('Формы нет в справочнике');
   else if (form.kind !== 'basic') reasons.add('Особая форма');
   if (p.enhanced) reasons.add('Усиленные параметры');
@@ -96,7 +101,7 @@ export function selectAniimo(pets, catalog, plan, stat = -1) {
         row.runner={pet:other.pet,value:other.value,total:other.total};
       }
       row.next = nextSteps(row.pet, catalog);
-      row.evolve = row.develop && row.next.length > 0;
+      row.evolve = row.develop && row.next.length > 0 && !row.reasons.length;
       if (group.length === 1) row.reasons.push('Единственный экземпляр');
       else if (row.best) row.reasons.push('Лидер по выбранному критерию');
       else if (!completeGroup) row.reasons.push('У части дублей не хватает данных');
