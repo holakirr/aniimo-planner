@@ -123,7 +123,7 @@ if(!customElements.get('aniimo-video-picker')){
   });
 }
 
-export function videoPicker(mode,onFiles) {
+export function videoPicker(mode,onFiles,automatic=false) {
   const limit=mode==='stock' ? 5 : 50;
   const root=element('aniimo-video-picker');
   const input=element('input');
@@ -148,7 +148,15 @@ export function videoPicker(mode,onFiles) {
   list.className='video-frames';
   const submit=element('button','Распознать кадры');
   editor.append(video,add,list,submit);
-  root.append(input,choose,hint,status,editor,cancel);
+  root.append(input,choose,hint);
+  const manual=element('input');
+  if(automatic){
+    manual.type='checkbox';
+    const label=element('label');
+    label.append(manual,' Проверить кадры перед распознаванием');
+    root.append(label);
+  }
+  root.append(status,editor,cancel);
   let controller,url,frames;
 
   function clear(){
@@ -220,6 +228,7 @@ export function videoPicker(mode,onFiles) {
       if(signal.aborted) return;
       frames=result;
       render();
+      if(automatic && !manual.checked && frames.length)await submit.onclick();
     }catch{
       if(signal.aborted) return;
       clear();

@@ -621,7 +621,9 @@ export async function renderRoster(root) {
     if(tab==='Коллекция'||tab==='Каталог'){
       const upload=h('a','Импорт из бокса');
       upload.href='#sync?box=1';
-      tabs.append(upload);
+      const movie=h('a','Импорт из видео');
+      movie.href='#sync?video=1';
+      tabs.append(movie,upload);
       if(tab==='Коллекция' && pets.length) tabs.append(btn('Скриншоты характеристик',()=>{
         batchCards(mounted,records(),byId,individualStats,changeCollection,status,count=>{
           draw();
@@ -654,6 +656,14 @@ export async function renderRoster(root) {
     list();
   }
   draw();
+  if(params.get('video')==='cards'){
+    history.replaceState(history.state,'','#roster');
+    batchCards(mounted,records(),byId,individualStats,changeCollection,status,count=>{
+      tab='Коллекция';
+      draw();
+      status.textContent='Обновлено карточек · '+count;
+    },true);
+  }
   const requested=params.get('card');
   if(requested){
     const target=records().find(p=>p.id===requested);

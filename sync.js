@@ -1,3 +1,4 @@
+import {videoPicker} from './video-import.js';
 import {protectedView} from './auto-reserve.js';
 import {renderPersonalAdvice} from './pet-advice.js';
 import {readJournal} from './journal.js';
@@ -380,6 +381,7 @@ export async function renderSync(root,quick=false) {
         const commit=()=>{
           if(!save.isConnected)return;
           persist(raw,next);
+          if(location.hash==='#sync?video=1')screen.remove();
           show(el('h2','Данные сохранены'),el('p','Обновлена только копия в браузере.'));
           if(next[0] && next[0]!==raw[0]){
             const suggestions=el('div','','personal-picks');
@@ -389,7 +391,9 @@ export async function renderSync(root,quick=false) {
               renderPersonalAdvice(suggestions,protectedView(JSON.parse(next[0]),current,ctx.forms),ctx.forms,current,ctx.jobs,branches);
             }
             catch {suggestions.textContent='Открой коллекцию, чтобы пересчитать рекомендации.';}
-            preview.append(el('p','Чтобы уточнить подбор, открой «Анимо» и выбери «Скриншоты характеристик».'));
+            const cards=el('a','Дополнить коллекцию из видео с характеристиками');
+            cards.href='#roster?video=cards';
+            preview.append(cards,el('br'));
           }
           const currentPlan=getBasePlan();
           if((stockImport || next[0]!==raw[0]) && currentPlan.items.length && progress.levels[currentPlan.rv+1]){
@@ -422,6 +426,71 @@ export async function renderSync(root,quick=false) {
     const stamp=!isScreen && typeof data.receivedAt==='string'?new Date(data.receivedAt):null;
     show(el('h2',stamp && Number.isFinite(stamp.getTime())?'Снимок от '+stamp.toLocaleString('ru-RU'):'Сверка изменений'),
       ...options,...summary.map(line=>el('p',line)),details,actions);
+  }
+  if(location.hash==='#sync?video=1'){
+    const intro=panel('Импорт из видео');
+    const cards=el('a','Загрузить запись карточек с характеристиками');
+    cards.href='#roster?video=cards';
+    const host=el('div'),count=el('p'),controls=el('div','','an-actions');
+    let reader,snapshot;
+    const review=action('Сверить изменения',event=>{
+      event.stopPropagation();
+      const result=reader.read(true);
+      if(!result?.pets.length)return;
+      try{present(result,true,snapshot);}catch(e){report(e);}
+    },true);
+    const reset=()=>{
+      invalidate();
+      host.replaceChildren();
+      reader=null;
+      screen.hidden=true;
+      intro.hidden=false;
+    };
+    const update=()=>{
+      if(!reader)return;
+      const n=reader.read()?.pets.length;
+      count.textContent=n==null?'Проверь спорные совпадения и отметь нужные карточки.':
+        n?'Добавить в коллекцию · '+n:'Новых карточек не выбрано. Для уже знакомых форм отметь только новых анимо.';
+      review.disabled=n===0;
+    };
+    const stop=action('Отменить распознавание',()=>{
+      picker.clearVideo();
+      reset();
+    });
+    const picker=videoPicker('pets',async frames=>{
+      invalidate();
+      snapshot=read();
+      const existing=new Set((JSON.parse(snapshot[0])||[]).map(p=>p.formId));
+      intro.hidden=true;
+      screen.hidden=false;
+      controls.hidden=true;
+      stop.hidden=false;
+      count.textContent='';
+      reader=renderRecognition(host,{mode:'pets',existing});
+      const current=reader;
+      if(!await current.scan(frames)){
+        if(current!==reader || !page.isConnected)return;
+        const message=host.querySelector('.recognition-status')?.textContent;
+        reset();
+        report(Error(message||'Не удалось прочитать запись.'));
+        throw Error();
+      }
+      if(current!==reader || !page.isConnected)return;
+      stop.hidden=true;
+      controls.hidden=false;
+      update();
+    },true);
+    intro.append(el('p','Запиши прокрутку бокса, чтобы добавить анимо по портретам. После распознавания проверь совпадения. Уровень и индивидуальные параметры видны только на карточках.'),
+      picker,el('h3','Открывал карточки по очереди?'),cards);
+    controls.append(review,action('Выбрать другое видео',reset));
+    screen.hidden=true;
+    screen.append(el('h2','Проверка коллекции'),stop,host,count,controls);
+    screen.addEventListener('change',update);
+    screen.addEventListener('input',update);
+    screen.addEventListener('click',()=>queueMicrotask(update));
+    page.append(intro,screen,preview);
+    root.replaceChildren(page);
+    return;
   }
   if(quick==='scan'){
     const {renderBaseScan}=await import('./base-scan.js');

@@ -1,3 +1,4 @@
+import {videoPicker} from './video-import.js';
 import * as portraits from './portrait-atlas.js';
 import {models} from './ocr-models.js';
 import {chooseInstance} from './card-identity.js';
@@ -11,7 +12,7 @@ function element(tag,text='',className='') {
   return node;
 }
 
-export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved) {
+export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved,movie=false) {
   const dialog=element('dialog','','roster-dialog batch-cards');
   const files=element('input');
   files.type='file';
@@ -32,17 +33,31 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
   const controls=element('div','','toolbar');
   controls.append(save,cancel);
   const panel=element('section','','card-reader');
-  const video=videoOption('cards',async frames=>{
+  const video=(movie?videoPicker:videoOption)('cards',async frames=>{
     if(scanning || saving || !dialog.open)throw Error('Загрузка недоступна');
     files.files=frames;
     await files.onchange();
-  });
+  },movie);
+  if(movie)video.addEventListener('change',event=>{
+    if(event.target.files?.length){
+      clear();
+      progress.textContent='';
+      update();
+    }
+  },true);
   const confirm=element('label'),same=element('input');
   same.type='checkbox';
   confirm.hidden=true;
   confirm.append(same,' На снимках, объединённых для каждой карточки, один и тот же анимо');
   same.onchange=update;
-  panel.append(element('h2','Скриншоты характеристик'),files,choose,video,progress,rows,summary,confirm,controls);
+  const accepted=element('details');
+  const drafts=new Map();
+  panel.append(element('h2',movie?'Видео с карточками':'Скриншоты характеристик'),files,choose,video,progress,rows,accepted,summary,confirm,controls);
+  accepted.hidden=true;
+  if(movie){
+    choose.hidden=true;
+    progress.textContent='Открой в записи до 50 карточек. Новые анимо получат временную метку «Для боя». Сохраним только отмеченные поля после проверки.';
+  }
   dialog.append(panel);
   root.append(dialog);
   dialog.showModal();
@@ -66,6 +81,9 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
     urls.splice(0).forEach(url=>URL.revokeObjectURL(url));
     same.checked=false;
     selections.clear();
+    drafts.clear();
+    accepted.replaceChildren();
+    accepted.hidden=true;
     rows.replaceChildren();
   }
   dialog.oncancel=e=>{if(saving)e.preventDefault();};
@@ -81,7 +99,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
     let combining=false;
     for(const {pet,fields} of selections.values()){
       const selected=fields.filter(f=>f.box.checked);
-      if(!selected.length)continue;
+      if(!selected.length && !drafts.has(pet.id))continue;
       if(!changes.has(pet.id))changes.set(pet.id,{pet,selected:[]});
       const group=changes.get(pet.id).selected;
       if(group.length)combining=true;
@@ -109,10 +127,15 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
     const candidates=pets.filter(p=>ids.has(p.formId));
     const names=[...new Set(matches.map(f=>f.name))].join(', ');
     const chosen=chooseInstance(candidates,matches,stats);
+    const form=movie && matches.length===1 && !look ? matches[0] : null;
+    const repeated=form && [...selections.values()].some(({pet})=>pet.formId===form.id);
+    const fresh=movie && !look && matches.length===1;
+    const newForms=movie && !look ? (matches.length ? matches : [...byId.values()]) : [];
     if(!look)row.append(element('p',!textRead && !names?'Текст не прочитан. Выбери экземпляр вручную.':
       !names?'Имя не распознано. Выбери экземпляр вручную.':
       matches.length>1?names+' · уточни форму и экземпляр.':
       names+' · '+matches[0].form+(chosen?'':
+        fresh && !candidates.length?(repeated?' · форма уже встретилась в записи. Проверь, другой ли это анимо.':' · новый анимо.'):
         !candidates.length?' · в коллекции нет такой формы.':' · проверь экземпляр вручную.')));
     const select=element('select');
     select.style.minWidth='0';
@@ -123,14 +146,28 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
       const label=[p.boxOrigin,'№'+p.id,p.name,byId.get(p.formId)?.form,p.level?'Ур. '+p.level:''].filter(Boolean).join(' · ');
       select.add(new Option(label,p.id));
     }
+    // Allocate an ID only when the user selects a new instance.
+    const options=new Map();
+    for(const entry of newForms){
+      const option=new Option('Добавить нового · '+entry.name+' · '+entry.form,'new:'+entry.id);
+      options.set(option,entry);
+      select.add(option);
+    }
     if(chosen)select.value=chosen.id;
+    else if(fresh && !repeated && !candidates.length)select.selectedIndex=select.options.length-1;
     const values=element('div');
     row.append(select,values);
     select.onchange=()=>{
       same.checked=false;
+      drafts.delete(selections.get(row)?.pet.id);
       selections.delete(row);
       values.replaceChildren();
-      const pet=select.value && pets.find(p=>p.id===select.value);
+      const entry=options.get(select.selectedOptions[0]);
+      const pet=entry ? {id:crypto.randomUUID(),formId:entry.id,name:entry.name,work:entry.jobs,
+        level:null,reserved:true,temporaryReserve:true,
+        skills:Object.entries(entry.jobs||{}).map(([skill,n])=>skill+' '+n).join(', ')}
+        : select.value && pets.find(p=>p.id===select.value);
+      if(entry)drafts.set(pet.id,pet);
       const fields=[];
       function offer(label,old,value,apply){
         if(value==null || value==='' || value===old)return;
@@ -144,6 +181,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
         fields.push({box,apply,label,value});
         values.append(line);
       }
+
       if(look && pet && (pet.look?.image!==look.image || pet.look?.label!==look.label)){
         const line=element('label'), box=element('input');
         box.type='checkbox';
@@ -166,7 +204,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
         p.talentDetails=[];
       });
       else values.append(element('p','Таланты не поместились в поле. Добавь их вручную.'));
-      if(!values.childElementCount && !(look && !pet))values.append(element('p','Новых значений нет.'));
+      if(!values.childElementCount && !(look && !pet))values.append(element('p',entry?'Будет добавлена только форма.':'Новых значений нет.'));
       if(pet)selections.set(row,{pet,fields});
       update();
     };
@@ -225,8 +263,15 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
           preview.append(element('summary','Сверить со снимком'),img);
           row.append(preview);
           review(row,data);
+          if(movie && selections.has(row) && !row.querySelector('input:not(:checked)') && !data.look){
+            accepted.append(row);
+          }
         }catch{row.append(element('p','Не удалось прочитать снимок.'));}
       }
+    }
+    if(accepted.childElementCount){
+      accepted.prepend(element('summary','Распознано без конфликтов · '+accepted.childElementCount));
+      accepted.hidden=false;
     }
     progress.textContent='Проверено снимков · '+list.length+'. Сверь экземпляры и отметь нужные поля. Замены нужно отметить вручную.';
     scanning=choose.disabled=video.inert=false;
@@ -237,12 +282,26 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
   save.onclick=async()=>{
     const changes=update();
     if(save.disabled)return;
-    saving=cancel.disabled=choose.disabled=rows.inert=true;
+    saving=cancel.disabled=choose.disabled=rows.inert=accepted.inert=video.inert=true;
     update();
     try {
       const saved=await changeCollection(current=>{
         if(!dialog.open || !dialog.isConnected)return null;
+        if(movie && JSON.stringify(current)!==JSON.stringify(pets)){
+          status.textContent='Коллекция изменилась. Закрой окно и загрузи запись заново.';
+          return null;
+        }
         for(const [id,{pet,selected}] of changes){
+          if(drafts.has(id)){
+            if(current.some(p=>p.id===id)){
+              status.textContent='Коллекция изменилась. Загрузи запись заново.';
+              return null;
+            }
+            const created={...pet};
+            for(const field of selected)field.apply(created);
+            current.push(created);
+            continue;
+          }
           const found=current.filter(p=>p.id===id);
           if(found.length!==1 || JSON.stringify(found[0])!==JSON.stringify(pet)){
             status.textContent='Карточка №'+id+' изменилась. Закрой окно и загрузи снимки заново.';
@@ -258,7 +317,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
       }else progress.textContent=status.textContent;
     }catch{progress.textContent='Не удалось сохранить изменения.';}
     finally{
-      saving=cancel.disabled=choose.disabled=rows.inert=false;
+      saving=cancel.disabled=choose.disabled=rows.inert=accepted.inert=video.inert=false;
       update();
     }
   };
