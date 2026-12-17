@@ -1,4 +1,4 @@
-import {videoPicker} from './video-import.js';
+import {videoPicker,videoCollection} from './video-import.js';
 import {protectedView} from './auto-reserve.js';
 import {renderPersonalAdvice} from './pet-advice.js';
 import {readJournal} from './journal.js';
@@ -459,8 +459,14 @@ export async function renderSync(root,quick=false) {
     });
     const picker=videoPicker('pets',async frames=>{
       invalidate();
-      snapshot=read();
-      const existing=new Set((JSON.parse(snapshot[0])||[]).map(p=>p.formId));
+      let existing;
+      try{
+        snapshot=read();
+        existing=new Set(videoCollection(snapshot[0]).map(p=>p.formId));
+      }catch{
+        report(Error('Не удалось прочитать всю коллекцию. Данные не перезаписаны.'));
+        return;
+      }
       intro.hidden=true;
       screen.hidden=false;
       controls.hidden=true;

@@ -109,6 +109,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
         else if(prev.value!==field.value)conflicts.add('№'+pet.id+' · '+field.label);
       }
     }
+    if(combining && !accepted.hidden)accepted.open=true;
     confirm.hidden=!combining || Boolean(conflicts.size);
     summary.textContent=conflicts.size
       ? 'Значения на снимках различаются. Оставь один вариант для '+[...conflicts].join(', ')+'.'
@@ -270,7 +271,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
       }
     }
     if(accepted.childElementCount){
-      accepted.prepend(element('summary','Распознано без конфликтов · '+accepted.childElementCount));
+      accepted.prepend(element('summary','Карточки с выбранным экземпляром · '+accepted.childElementCount));
       accepted.hidden=false;
     }
     progress.textContent='Проверено снимков · '+list.length+'. Сверь экземпляры и отметь нужные поля. Замены нужно отметить вручную.';

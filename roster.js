@@ -1,3 +1,4 @@
+import {videoCollection} from './video-import.js';
 import {protectedView} from './auto-reserve.js';
 import {getJobs} from './staffing.js';
 import {batchCards} from './batch-cards.js';
@@ -658,7 +659,16 @@ export async function renderRoster(root) {
   draw();
   if(params.get('video')==='cards'){
     history.replaceState(history.state,'','#roster');
-    batchCards(mounted,records(),byId,individualStats,changeCollection,status,count=>{
+    // A tolerant display filter must never silently discard unreadable rows on save.
+    const saveVideo=change=>changeCollection(current=>{
+      try{videoCollection(localStorage.getItem(collectionKey));}
+      catch{
+        status.textContent='Не удалось прочитать всю коллекцию. Данные не перезаписаны.';
+        return null;
+      }
+      return change(current);
+    });
+    batchCards(mounted,records(),byId,individualStats,saveVideo,status,count=>{
       tab='Коллекция';
       draw();
       status.textContent='Обновлено карточек · '+count;

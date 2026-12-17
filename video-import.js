@@ -1,3 +1,12 @@
+// Validate before display filters or merging by ID can drop stored entries.
+export function videoCollection(raw){
+  const pets=raw===null?[]:JSON.parse(raw);
+  if(!Array.isArray(pets) || pets.some(p=>!p || typeof p.id!=='string' || !p.id.trim() ||
+    typeof p.formId!=='string' || !p.formId.trim() || typeof p.name!=='string') ||
+    new Set(pets.map(p=>p.id)).size!==pets.length)throw Error('Повреждена коллекция');
+  return pets;
+}
+
 function element(tag,text='') {
   const node=document.createElement(tag);
   if(tag==='button') node.type='button';
