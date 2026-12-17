@@ -1,7 +1,7 @@
 // Repack the bundled Apache-2.0 OCR assets without changing the model bytes.
 const fs=require('node:fs');
 const path=require('node:path');
-const {gzipSync}=require('node:zlib');
+const compress=require('./compress.cjs');
 const {createHash}=require('node:crypto');
 const dir=path.join(__dirname,'../assets/ocr');
 const read=name=>fs.readFileSync(path.join(dir,name));
@@ -13,8 +13,7 @@ if(!WebAssembly.validate(wasm))throw Error('Invalid wasm');
 const eng=read('eng.traineddata'),rus=read('rus.traineddata');
 const raw=Buffer.concat([wasm,eng,rus]);
 const hash=createHash('sha256').update(raw).digest('hex');
-const compressed=gzipSync(raw,{level:9});
-fs.writeFileSync(path.join(dir,'fast.bin'),compressed);
+const compressed=compress(raw,8);
 const parts=[];
 for(let i=0;i<4;i++){
   const bytes=compressed.subarray(Math.floor(i*compressed.length/4),Math.floor((i+1)*compressed.length/4));
