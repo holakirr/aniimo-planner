@@ -19,8 +19,8 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
   files.accept='image/png,image/jpeg,image/webp';
   files.hidden=true;
   const choose=element('button','Выбрать скриншоты');
-  choose.onclick=()=>{files.click();if(!navigator.connection?.saveData)models();};
-  const progress=element('p','Выбери до 50 снимков с характеристиками или обликом и подписью внизу. Снимки останутся на устройстве. Модели и движок займут около 4,8 МБ, в старых браузерах до 12 МБ. Для перепроверки английских подписей может понадобиться ещё 15,4 МБ.');
+  choose.onclick=()=>files.click();
+  const progress=element('p','Выбери до 50 снимков с характеристиками или обликом и подписью внизу. Снимки останутся на устройстве. Первая загрузка с портретами займёт около 5,9 МБ, в старых браузерах может потребоваться больше. Для перепроверки английских подписей может понадобиться ещё 15,4 МБ.');
   progress.setAttribute('role','status');
   const rows=element('div');
   const summary=element('p');
@@ -46,6 +46,18 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
   dialog.append(panel);
   root.append(dialog);
   dialog.showModal();
+  // Only warm static assets on explicit entry into card import. Do not start
+  // workers or allocate engines until an image has actually been selected.
+  if(!navigator.connection?.saveData && !['slow-2g','2g'].includes(navigator.connection?.effectiveType)){
+    // Give the language bundle the full connection first. Portraits can
+    // download during OCR without delaying the start of text recognition.
+    models().then(pack=>{
+      if(pack && dialog.open && dialog.isConnected)portraits.preparePortraits?.('card');
+    });
+    for(const path of ['./stats-worker.js?v=2','./assets/ocr/loader.js']){
+      fetch(new URL(path,import.meta.url)).then(r=>r.arrayBuffer()).catch(()=>{});
+    }
+  }
   const job=new AbortController();
   const urls=[];
   const selections=new Map();
@@ -178,9 +190,6 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
       && list.every(image=>image.size<=4*1024*1024);
     const width=parallel && navigator.hardwareConcurrency>=8 && navigator.deviceMemory>=8
       && list.every(image=>image.size<=512*1024)?4:parallel?2:1;
-    if(width===4 && list.length>=3 && !navigator.connection?.saveData){
-      models().then(pack=>{if(pack && !job.signal.aborted)portraits.preparePortraits?.('card');});
-    }
     const forms=[...byId.values()];
     for(let i=0;i<list.length;){
       if(!dialog.open || !dialog.isConnected)return;
