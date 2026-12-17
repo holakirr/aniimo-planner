@@ -110,7 +110,7 @@ export async function identifyCard(file,forms,heading,info){
   try{
     const {width:w,height:h}=image;
     let kind,pair;
-    if(w/h>=1.4 && w/h<=2.5 && h>=350){
+    if(w/h>=1.29 && w/h<=2.5 && h>=350){
       const canvas=document.createElement('canvas');
       canvas.width=300;canvas.height=100;
       const ctx=canvas.getContext('2d');
@@ -133,7 +133,7 @@ export async function identifyCard(file,forms,heading,info){
     }
     if(label){
       const labeled=options.filter(compatible);
-      if(!labeled.length || options.length===1 || w/h<1.4 || w/h>2.5 || h<350)return labeled;
+      if(!labeled.length || options.length===1 || w/h<1.29 || w/h>2.5 || h<350)return labeled;
       const portrait=await activePortrait(image,options);
       return portrait && !labeled.includes(portrait)?[]:labeled;
     }
@@ -144,7 +144,7 @@ export async function identifyCard(file,forms,heading,info){
       return marked;
     }
     if(options.length===1)return kind==='forest' && options[0].kind!=='region'?[]:options;
-    const portrait=w/h>=1.4 && w/h<=2.5 && h>=350?await activePortrait(image,options):null;
+    const portrait=w/h>=1.29 && w/h<=2.5 && h>=350?await activePortrait(image,options):null;
     if(portrait){
       if(paired.length && !paired.includes(portrait))return options;
       if(kind==='forest' && portrait.kind!=='region')return options;

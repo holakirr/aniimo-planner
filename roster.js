@@ -137,8 +137,8 @@ export async function renderRoster(root) {
     mounted.append(h('p', 'Не удалось загрузить каталог.'), btn('Повторить', () => renderRoster(root)));
     return;
   }
-  if (!root.contains(mounted)) return;
   const branches=await evolutionData;
+  if (!mounted.isConnected || !root.contains(mounted)) return;
   const byId = new Map(forms.map(form => [form.id, form]));
   const elements = [...new Set(forms.flatMap(form => form.elements))].sort();
   const jobs = [...new Set(forms.flatMap(form => Object.keys(form.jobs)))].sort();

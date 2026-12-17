@@ -472,7 +472,7 @@ export async function renderSync(root,quick=false) {
       controls.hidden=true;
       stop.hidden=false;
       count.textContent='';
-      reader=renderRecognition(host,{mode:'pets',existing});
+      reader=renderRecognition(host,{mode:'pets',existing,boxVideo:true});
       const current=reader;
       if(!await current.scan(frames)){
         if(current!==reader || !page.isConnected)return;

@@ -141,7 +141,7 @@ function shiftedCenter(boxes,w,h){
 
 export async function regularBox(source,references,valid,boxes) {
   const {width:w,height:h}=source;
-  if(w/h<1.38 || w/h>2.45) return [];
+  if(w/h<1.29 || w/h>2.45) return [];
   const start=compactOrigin(boxes,w,h);
   let regular=await matchGrid(source,references,valid,null);
   if(valid() && regular.length<Math.max(4,boxes.length*.8)) {
@@ -173,7 +173,7 @@ export async function regularBox(source,references,valid,boxes) {
 
 async function matchGrid(source,references,valid,start,shift=0,center=source.width/2) {
   const {width:w,height:h}=source;
-  if(w/h<1.38 || w/h>2.45) return [];
+  if(w/h<1.29 || w/h>2.45) return [];
   const found=[];
   const active=shift===0 && center===w/2?selectedSlot(source):null;
   for(let row=0;row<5;row++) {
@@ -277,4 +277,39 @@ function rankSamples(samples,references){
     }
     return {entry,score};
   }).sort((a,b)=>a.score-b.score);
+}
+
+// A selected portrait is enlarged and may have an inverted power label.
+// Recover its position only on a confirmed grid. Leave the species for review.
+export function highlightedGap(source,grid,occupied){
+  const {height:h,width:w,data}=source;
+  const {origin,shift,center}=grid;
+  const light=(x,y)=>{
+    const i=4*(Math.round(y)*w+Math.round(x));
+    return Math.min(data[i],data[i+1],data[i+2]);
+  };
+  const gaps=[];
+  for(let row=0;row<5;row++){
+    const cols=origin===null ? 6-Math.abs(row-2) : 6;
+    const cy=origin===null ? shift+h*(.188+row*.1465) : origin+row*h*.1635;
+    for(let col=0;col<cols;col++){
+      const cx=center+(col-(cols-1)/2)*h*.1315;
+      if(cx<h*.07 || cx>w-h*.07 || cy<h*.08 || cy>h*.92 ||
+         occupied.some(b=>Math.abs(b.x+b.width/2-cx)<h*.06 && Math.abs(b.y+b.height*.44-cy)<h*.06))continue;
+      let sides=0;
+      for(const sign of [-1,1]){
+        let hits=0;
+        for(let i=-5;i<=5;i++){
+          const y=cy+i*h*.005;
+          let edge=0;
+          for(let d=Math.floor(h*.055);d<=Math.ceil(h*.064);d++)edge=Math.max(edge,light(cx+sign*d,y));
+          if(edge>176 && edge-Math.min(light(cx+sign*h*.067,y),light(cx+sign*h*.071,y))>22)hits++;
+        }
+        if(hits>=8)sides++;
+      }
+      if(sides===2)gaps.push({x:Math.round(cx-h*.058),y:Math.round(cy-h*.066),
+        width:Math.round(h*.116),height:Math.round(h*.14)});
+    }
+  }
+  return gaps.length===1 ? gaps[0] : null;
 }

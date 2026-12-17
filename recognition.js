@@ -1,7 +1,7 @@
 import {atlasPixels} from './portrait-atlas.js';
 import {boxCrop,boxFrame,markOverlap} from './box-overlap.js';
 import {materialSamples,additionalMatches} from './inventory-match.js';
-import {inBox,portraitSamples,regularBox} from './portrait-match.js';
+import {highlightedGap,inBox,portraitSamples,regularBox} from './portrait-match.js';
 import {faceTemplates,groupPortraits,boxPortraits,inventorySlots,stripReading} from './inventory-grid.js';
 import {stockLabel} from './stock-count.js';
 const types = {pets:'Анимо', buildings:'Постройки', stock:'Ресурсы'};
@@ -223,7 +223,7 @@ function slotMatches(source,strip,references) {
   return [...best.values()].sort((a,b)=>a.score-b.score);
 }
 
-async function recognize(file, catalog, category, valid, update, framesSeen, map=false) {
+async function recognize(file, catalog, category, valid, update, framesSeen, map=false, boxVideo=false) {
   const bitmap = await createImageBitmap(file);
   let source;
   try {
@@ -311,8 +311,18 @@ async function recognize(file, catalog, category, valid, update, framesSeen, map
           groups.set(box,unknown);
         }
       }
+      if(boxVideo){
+        const gap=highlightedGap(source,regular[0],[...groups.values()].flatMap(m=>m.boxes));
+        if(gap){
+          gap.needsReview=true;
+          groups.set(gap,groupPortraits(source,[gap],references,[])[0]);
+        }
+      }
       return {source,picked:[...groups.values()]};
     }
+    // A close-up of the same page or a character menu may contain plenty
+    // of portraits. Only auto-import a grid with verified slot geometry.
+    if(boxVideo)return {source,picked:[]};
   }
   const matches = [];
   const limit = Math.min(map ? 150 : 230, Math.round(Math.max(source.width, source.height) * .64));
@@ -404,7 +414,7 @@ function screenshot(source, match) {
   return crop;
 }
 
-export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
+export function renderRecognition(root, {onResult, mode, existing=new Set(), boxVideo=false}) {
   if (!document.querySelector('link[data-recognition-style]')) {
     const style = el('link');
     style.rel = 'stylesheet';
@@ -500,7 +510,7 @@ export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
       for(const [index,box] of match.boxes.entries()) {
         const input=el('input');
         input.type='checkbox';
-        input.checked=!box.repeat;
+        input.checked=!box.repeat && !box.needsReview;
         input.setAttribute('aria-label','Включить анимо '+(index+1)+' в группу');
         input.onchange=selection;
         selectedPets.push(input);
@@ -510,6 +520,7 @@ export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
           tile.append(el('small','Снимок '+box.previous.number),screenshot(null,box.previous));
           input.setAttribute('aria-label','Добавить также карточку со снимка '+box.number+', номер '+(index+1));
         }
+        if(box.needsReview && !box.repeat)tile.append(el('small','Рамка перекрывает портрет. Чтобы добавить анимо, отметь его и выбери форму.'));
         if(box.origin) tile.append(el('small',box.origin));
         tile.append(screenshot(source,box),input);
         portraits.append(tile);
@@ -670,7 +681,7 @@ export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
           if (seen.has(key)) { repeated++; continue; }
           seen.add(key);
         }
-        const result = await recognize(image, catalog, category.value, valid, progress, framesSeen);
+        const result = await recognize(image, catalog, category.value, valid, progress, framesSeen, false, boxVideo);
         if (!result || !valid()) return;
         if(result.duplicate){repeated++;continue;}
         const full = canvas(result.source.width, result.source.height);
@@ -709,6 +720,10 @@ export function renderRecognition(root, {onResult, mode, existing=new Set()}) {
         }
         images.push({...result, number});
         count += found;
+      }
+      if(boxVideo && !count){
+        update('Не нашёл сетку бокса. Покажи страницу целиком без увеличения и задержись на ней на секунду.');
+        return false;
       }
       const unknown=images.flatMap(image=>(image.unknown||[]).map(match=>({match,number:image.number,source:image.source})));
       if(count || unknown.length || !rows.size) {

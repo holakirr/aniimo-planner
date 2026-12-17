@@ -68,19 +68,30 @@ function similar(a,b) {
   return true;
 }
 
-async function scan(video,signal,status,limit) {
+// The selected pet can change while the grid and most of the UI stay still.
+function samePanel(a,b) {
+  let changes=0;
+  for(let y=10;y<108;y++) for(let x=162;x<219;x++){
+    const i=y*224+x;
+    if(Math.abs(a[i]-b[i])>18 && ++changes>70)return false;
+  }
+  return true;
+}
+
+async function scan(video,signal,status,limit,mode) {
+  const cards=mode==='cards';
   const canvas=element('canvas');
   canvas.width=224;
   canvas.height=126;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
-  const count=Math.min(480,Math.max(1,Math.ceil(video.duration*3)));
+  const count=Math.min(480,Math.max(1,Math.ceil(video.duration*(cards?5:3))));
   const groups=[];
   for(let i=0;i<count;i++){
     status.textContent='Проверяю кадры ('+(i+1)+' из '+count+').';
     await seek(video,(i+.5)*video.duration/count,signal);
     const frame=sample(video,ctx);
     if(frame.sharpness<12) continue;
-    const match=groups.find(g=>similar(g.pixels,frame.pixels));
+    const match=groups.find(g=>similar(g.pixels,frame.pixels) && (!cards || samePanel(g.pixels,frame.pixels)));
     if(match){
       // A repeated page later in the clip must not reorder overlapping rows.
       if(match.last!==i-1) continue;
@@ -97,9 +108,10 @@ async function scan(video,signal,status,limit) {
   }
   const peak=Math.max(0,...groups.map(g=>g.sharpness));
   // Prefer pauses when available. For continuous scrolling, spread picks across the clip.
-  const readable=groups.filter(g=>g.sharpness>=peak*.38);
+  const readable=groups.filter(g=>g.sharpness>=peak*(cards ? .18 : .38));
   const pauses=readable.filter(g=>g.hits>1);
-  const pool=pauses.length>=2 ? pauses : readable;
+  // Keep brief cards even when another page was open for much longer.
+  const pool=cards && readable.length<=limit ? readable : pauses.length>=2 ? pauses : readable;
   const size=Math.min(limit,pool.length);
   return Array.from({length:size},(_,i)=>{
     const start=Math.floor(i*pool.length/size);
@@ -232,7 +244,7 @@ export function videoPicker(mode,onFiles,automatic=false) {
       video.src=url=URL.createObjectURL(file);
       await ready;
       if(!Number.isFinite(video.duration) || video.duration<=0) throw new Error('Нет длительности');
-      const result=await scan(video,signal,status,limit);
+      const result=await scan(video,signal,status,limit,mode);
       await seek(video,result[0]?.time || 0,signal);
       if(signal.aborted) return;
       frames=result;

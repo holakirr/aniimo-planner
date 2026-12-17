@@ -151,15 +151,43 @@ function locate(data) {
   return centre;
 }
 
-export async function scanStats(file) {
+export async function scanStats(file,video=false) {
   const bitmap=await createImageBitmap(file);
+  try {
+    const original=readPanel(bitmap);
+    if(!video || bitmap.height<540 || original.level==null ||
+       !original.individual?.includes(null))return original;
+    // Video encoders often upscale soft glyphs. Require agreement across
+    // resamplings and the same level before recovering missing digits.
+    const passes=[];
+    for(const height of [384,396,416]){
+      const ctx=surface(Math.round(bitmap.width*height/bitmap.height),height);
+      ctx.drawImage(bitmap,0,0,ctx.canvas.width,height);
+      const pass=readPanel(ctx.canvas);
+      if(pass.level===original.level && pass.individual)passes.push(pass.individual);
+    }
+    if(passes.length===3){
+      original.individual=original.individual.map((value,i)=>{
+        const digit=passes[0][i];
+        if(digit==null || !passes.every(pass=>pass[i]===digit))return value;
+        if(value==null || value===digit)return digit;
+        // Correct a conflicting reading only with a complete second panel
+        // and four corroborating original values.
+        const reliable=passes.every(pass=>!pass.includes(null)) &&
+          original.individual.filter((n,j)=>n!=null && passes.every(pass=>pass[j]===n)).length>=4;
+        return reliable ? digit : null;
+      });
+    }
+    return original;
+  } finally {bitmap.close();}
+}
+
+function readPanel(bitmap) {
   const soft=bitmap.height<420?'tiny':bitmap.height<540?'soft':false;
   const ctx=surface(1080,1080);
-  try {
-    if(bitmap.height<360 || bitmap.width<bitmap.height*.5) return {level:null};
-    const width=bitmap.height;
-    ctx.drawImage(bitmap,bitmap.width-width,0,width,bitmap.height,0,0,1080,1080);
-  } finally { bitmap.close(); }
+  if(bitmap.height<360 || bitmap.width<bitmap.height*.5) return {level:null};
+  const width=bitmap.height;
+  ctx.drawImage(bitmap,bitmap.width-width,0,width,bitmap.height,0,0,1080,1080);
   const data=ctx.getImageData(0,0,1080,1080).data;
   const gray=(x,y)=>data[(y*1080+x+540)*4+1];
   const centre=locate(data);

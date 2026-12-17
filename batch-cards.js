@@ -236,7 +236,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
       progress.textContent='Читаем снимки. Готово '+i+' из '+list.length;
       const results=await Promise.allSettled(batch.map(image=>{
         if(image.size>20*1024*1024 || !files.accept.split(',').includes(image.type))return null;
-        return readCard(image,job.signal,forms);
+        return readCard(image,job.signal,forms,movie);
       }));
       if(!dialog.open || !dialog.isConnected)return;
       for(const result of results){

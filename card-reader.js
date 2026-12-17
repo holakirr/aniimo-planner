@@ -113,8 +113,8 @@ function reviewFields(words,bands) {
   return /\b(?:personality|talents)\b/i.test(bonus) && readTraits(bonus).length<4 ? [1] : [];
 }
 
-export async function readCard(image,signal,forms) {
-  const [stats,result]=await Promise.all([scanStats(image),cardText(image,signal,reviewFields).catch(()=>null)]);
+export async function readCard(image,signal,forms,video=false) {
+  const [stats,result]=await Promise.all([scanStats(image,video),cardText(image,signal,reviewFields).catch(()=>null)]);
   const {first:words=[],second=[],bands}=result||{};
   const [heading='',bonus='',info='',caption='',menu='']=words;
   if(isPreview(words)){

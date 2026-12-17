@@ -103,7 +103,7 @@ async function appearanceFrames(bitmap) {
 // aligned blue/pink badges with white lettering on a dark tooltip.
 function personalityBands(bitmap) {
   const ratio=bitmap.width/bitmap.height;
-  const wide=ratio>1.4 && ratio<2.5;
+  const wide=ratio>=1.29 && ratio<2.5;
   if(!wide && (ratio<.5 || ratio>1.25))return null;
   const unit=wide ? bitmap.height*.41 : bitmap.width;
   const canvas=document.createElement('canvas');
@@ -164,7 +164,7 @@ export async function cardText(file,signal,review) {
     const {width:w,height:h}=bitmap;
     bands=review?personalityBands(bitmap):null;
     frames=[];
-    if(w/h>1.4 && w/h<2.5) {
+    if(w/h>=1.29 && w/h<2.5) {
       frames.push(await frame(bitmap,[w-h*.445,h*.166,h*.255,h*.072],7));
       frames.push(await frame(bitmap,[w/2+h*.055,h*.14,h*.36,h*.405],6,true));
       frames.push(await frame(bitmap,[w-h*.46,h*.13,h*.40,h*.27],11));
