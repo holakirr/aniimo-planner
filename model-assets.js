@@ -58,11 +58,12 @@ async function lookup(url,hash,signal){
   finally{clearTimeout(timer);signal?.removeEventListener('abort',wake);}
 }
 
-export async function verifiedAsset(url,hash,signal){
+export async function verifiedAsset(url,hash,signal,{cacheOnly=false}={}){
   signal?.throwIfAborted();
   const {cache,bytes:hit}=await lookup(url,hash,signal);
   signal?.throwIfAborted();
   if(hit)return hit;
+  if(cacheOnly)return null;
   let bytes;
   try{bytes=await download(url,hash,signal);}
   catch{

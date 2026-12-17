@@ -21,14 +21,15 @@ async function cacheParts(bytes){
 async function download(signal){
   // Separate, cacheable files avoid requiring support for HTTP range requests.
   // Old manifests, slow connections and partial deployments use the full pack.
-  if(layout.parts && !navigator.connection?.saveData && !['slow-2g','2g'].includes(navigator.connection?.effectiveType)){
+  if(layout.parts){
+    const cacheOnly=navigator.connection?.saveData || ['slow-2g','2g'].includes(navigator.connection?.effectiveType);
     const group=new AbortController();
     const abort=()=>group.abort();
     signal.addEventListener('abort',abort,{once:true});
     const parts=await Promise.all(layout.parts.map(async({size,hash},i)=>{
       const url=partURL(i,hash);
-      const bytes=await verifiedAsset(url,hash,group.signal);
-      if(bytes.byteLength!==size)throw Error();
+      const bytes=await verifiedAsset(url,hash,group.signal,{cacheOnly});
+      if(!bytes || bytes.byteLength!==size)throw Error();
       return bytes;
     })).catch(()=>{group.abort();return null;});
     signal.removeEventListener('abort',abort);
