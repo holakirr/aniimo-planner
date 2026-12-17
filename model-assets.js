@@ -34,17 +34,32 @@ async function download(url,hash,signal){
   }
 }
 
-export async function verifiedAsset(url,hash,signal){
-  let cache;
-  try{
-    cache=await caches.open('aniimo-recognition-v1');
+// A blocked storage backend must not hold up the network path.
+async function lookup(url,hash,signal){
+  let timer,wake;
+  const skip=new Promise(resolve=>{
+    wake=()=>resolve({});
+    timer=setTimeout(wake,250);
+    signal?.addEventListener('abort',wake,{once:true});
+  });
+  async function read(){
+    const cache=await caches.open('aniimo-recognition-v1');
     const stored=await cache.match(url);
     if(stored){
       const bytes=await stored.arrayBuffer();
-      if(await sha256(bytes)===hash)return bytes;
-      await cache.delete(url);
+      if(await sha256(bytes)===hash)return {cache,bytes};
     }
-  }catch{ /* Private browsing and storage limits must not break import. */ }
+    return {cache};
+  }
+  try{return await Promise.race([skip,read().catch(()=>({}))]);}
+  finally{clearTimeout(timer);signal?.removeEventListener('abort',wake);}
+}
+
+export async function verifiedAsset(url,hash,signal){
+  signal?.throwIfAborted();
+  const {cache,bytes:hit}=await lookup(url,hash,signal);
+  signal?.throwIfAborted();
+  if(hit)return hit;
   let bytes;
   try{bytes=await download(url,hash,signal);}
   catch{

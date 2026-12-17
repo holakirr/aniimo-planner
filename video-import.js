@@ -84,7 +84,23 @@ function obscured(pixels){
   let dark=0,header=0;
   for(let y=15;y<99;y+=2)for(let x=40;x<184;x+=2)if(pixels[y*224+x]<48)dark++;
   for(let y=19;y<45;y++)for(let x=165;x<205;x++)if(pixels[y*224+x]<48)header++;
-  return dark>1800 && header>440;
+  if(dark<=1800 || header<=440)return false;
+  // Require a rectangular overlay with long edges on all four sides.
+  // Brightness alone cannot distinguish a dim card from a title slide.
+  function border(width,height,stride,step,side){
+    const from=Math.floor(height/6),to=height-from;
+    for(let d=3;d<width/4;d++){
+      const x=side<0 ? d : width-1-d;
+      let hits=0;
+      for(let y=from;y<to;y++){
+        const i=x*stride+y*step;
+        if(pixels[i]<55 && pixels[i+side*3*stride]>72)hits++;
+      }
+      if(hits>(to-from)*.7)return true;
+    }
+    return false;
+  }
+  return [-1,1].every(side=>border(224,126,1,224,side) && border(126,224,224,1,side));
 }
 
 async function scan(video,signal,status,limit,mode,file,auto) {
