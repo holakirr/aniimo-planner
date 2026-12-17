@@ -2,6 +2,22 @@ import {sha256,verifiedAsset,download as fetchAsset} from './model-assets.js';
 import {layout} from './ocr-layout.js';
 
 let pending;
+const partURL=(i,hash)=>new URL('./assets/ocr/fast-'+i+'.bin?v='+hash.slice(0,16),import.meta.url);
+
+// Reuse a successful full download on the next visit, even after a part
+// failed. Never store unverified data or make recognition wait for storage.
+async function cacheParts(bytes){
+  const cache=await caches.open('aniimo-recognition-v1');
+  let offset=0;
+  for(const [i,{size,hash}] of layout.parts.entries()){
+    const chunk=bytes.slice(offset,offset+size);
+    offset+=size;
+    if(chunk.byteLength===size && await sha256(chunk)===hash){
+      await cache.put(partURL(i,hash),new Response(chunk));
+    }
+  }
+}
+
 async function download(signal){
   // Separate, cacheable files avoid requiring support for HTTP range requests.
   // Old manifests, slow connections and partial deployments use the full pack.
@@ -10,7 +26,7 @@ async function download(signal){
     const abort=()=>group.abort();
     signal.addEventListener('abort',abort,{once:true});
     const parts=await Promise.all(layout.parts.map(async({size,hash},i)=>{
-      const url=new URL('./assets/ocr/fast-'+i+'.bin?v='+hash.slice(0,16),import.meta.url);
+      const url=partURL(i,hash);
       const bytes=await verifiedAsset(url,hash,group.signal);
       if(bytes.byteLength!==size)throw Error();
       return bytes;
@@ -21,7 +37,9 @@ async function download(signal){
 
   const url=new URL('./assets/ocr/fast.bin?v='+layout.hash.slice(0,16),import.meta.url);
   // Check the whole pack after decompression against layout.hash.
-  return new Blob([await fetchAsset(url,null,signal,20000)]).stream();
+  const bytes=await fetchAsset(url,null,signal,20000);
+  if(layout.parts)cacheParts(bytes).catch(()=>{});
+  return new Blob([bytes]).stream();
 }
 
 async function load(signal){
