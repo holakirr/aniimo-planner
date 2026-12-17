@@ -9,7 +9,8 @@ self.onmessage=async({data})=>{
   try {
     const retry=Array.isArray(data.retry);
     if(!retry){
-      frames=data.frames;
+      // Tabs opened before the update send the frames array directly.
+      frames=Array.isArray(data)?data:data.frames;
       pack=hasLoader?data.pack:null;
       if(!pack)importScripts('./assets/ocr/tesseract-core-lstm.wasm.js');
     }

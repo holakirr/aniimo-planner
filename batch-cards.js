@@ -1,4 +1,4 @@
-import {preparePortraits} from './portrait-atlas.js';
+import * as portraits from './portrait-atlas.js';
 import {models} from './ocr-models.js';
 import {chooseInstance} from './card-identity.js';
 import {videoOption} from './video-option.js';
@@ -179,7 +179,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
     const width=parallel && navigator.hardwareConcurrency>=8 && navigator.deviceMemory>=8
       && list.every(image=>image.size<=512*1024)?4:parallel?2:1;
     if(width===4 && list.length>=3 && !navigator.connection?.saveData){
-      models().then(pack=>{if(pack && !job.signal.aborted)preparePortraits('card');});
+      models().then(pack=>{if(pack && !job.signal.aborted)portraits.preparePortraits?.('card');});
     }
     const forms=[...byId.values()];
     for(let i=0;i<list.length;){
