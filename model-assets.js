@@ -16,7 +16,7 @@ export async function download(url,hash,signal,initial=6000){
   };
   try{
     reset(initial);
-    const response=await fetch(url,{signal:controller.signal});
+    const response=await fetch(url,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
     if(!response.ok)throw Error('Asset unavailable');
     const reader=response.body.getReader(), chunks=[];
     let size=0;
@@ -58,19 +58,34 @@ async function lookup(url,hash,signal){
   finally{clearTimeout(timer);signal?.removeEventListener('abort',wake);}
 }
 
-export async function verifiedAsset(url,hash,signal,{cacheOnly=false}={}){
+// Pin only the six public binaries. No inputs, URL parameters or cookies
+// from the current page are passed to the CDN.
+const cdn='https://cdn.jsdelivr.net/gh/holakirr/aniimo-planner@9dae0369463480d2113d64660c6a80628c5c147f/assets/';
+function mirror(url){
+  if(location.origin!=='https://aniimo.holakirr.com' || url.origin!==location.origin)return null;
+  const path=url.pathname.match(/^\/assets\/(ocr\/fast-[0-3]|portrait-(?:card|box))\.bin$/);
+  return path?new URL(path[1]+'.bin',cdn):null;
+}
+
+export async function verifiedAsset(url,hash,signal){
   signal?.throwIfAborted();
   const {cache,bytes:hit}=await lookup(url,hash,signal);
   signal?.throwIfAborted();
   if(hit)return hit;
-  if(cacheOnly)return null;
+  const remote=mirror(url);
   let bytes;
-  try{bytes=await download(url,hash,signal);}
-  catch{
-    signal?.throwIfAborted();
-    const retry=new URL(url);
-    retry.searchParams.set('retry','1');
-    bytes=await download(retry,hash,signal,20000);
+  if(remote){
+    try{bytes=await download(remote,hash,signal,3000);}
+    catch{signal?.throwIfAborted();}
+  }
+  if(!bytes){
+    try{bytes=await download(url,hash,signal);}
+    catch{
+      signal?.throwIfAborted();
+      const retry=new URL(url);
+      retry.searchParams.set('retry','1');
+      bytes=await download(retry,hash,signal,20000);
+    }
   }
   if(cache)cache.put(url,new Response(bytes)).catch(()=>{});
   return bytes;
