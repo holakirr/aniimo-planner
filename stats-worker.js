@@ -2,7 +2,7 @@
 let pack,hasLoader=false;
 try {
   importScripts('./assets/ocr/loader.js');
-  hasLoader=true;
+  hasLoader=typeof TesseractCore==='function';
 } catch { /* Original bundle below also works without the compact loader. */ }
 let frames;
 self.onmessage=async({data})=>{
