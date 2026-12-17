@@ -78,7 +78,16 @@ function samePanel(a,b) {
   return true;
 }
 
-async function scan(video,signal,status,limit,mode) {
+// Ignore opaque title slides covering both the grid and the card header.
+// Manual sampling keeps every group, including dark frames.
+function obscured(pixels){
+  let dark=0,header=0;
+  for(let y=15;y<99;y+=2)for(let x=40;x<184;x+=2)if(pixels[y*224+x]<48)dark++;
+  for(let y=19;y<45;y++)for(let x=165;x<205;x++)if(pixels[y*224+x]<48)header++;
+  return dark>1800 && header>440;
+}
+
+async function scan(video,signal,status,limit,mode,file,auto) {
   const cards=mode==='cards';
   const canvas=element('canvas');
   canvas.width=224;
@@ -86,18 +95,19 @@ async function scan(video,signal,status,limit,mode) {
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   const count=Math.min(480,Math.max(1,Math.ceil(video.duration*(cards?5:3))));
   const groups=[];
-  for(let i=0;i<count;i++){
+  const times=Array.from({length:count},(_,i)=>(i+.5)*video.duration/count);
+  function visit(source,i){
     status.textContent='Проверяю кадры ('+(i+1)+' из '+count+').';
-    await seek(video,(i+.5)*video.duration/count,signal);
-    const frame=sample(video,ctx);
-    if(frame.sharpness<12) continue;
+    const frame=sample(source,ctx);
+    frame.time=times[i];
+    if(frame.sharpness<12) return;
     const match=groups.find(g=>similar(g.pixels,frame.pixels) && (!cards || samePanel(g.pixels,frame.pixels)));
     if(match){
       // A repeated page later in the clip must not reorder overlapping rows.
-      if(match.last!==i-1) continue;
+      if(match.last!==i-1) return;
       match.last=i;
       match.hits++;
-      if(frame.sharpness<=match.sharpness) continue;
+      if(frame.sharpness<=match.sharpness) return;
       Object.assign(match,frame);
     }else{
       frame.last=i;
@@ -106,9 +116,23 @@ async function scan(video,signal,status,limit,mode) {
     }
     (match || frame).thumbnail=canvas.toDataURL('image/jpeg',.85);
   }
+  if(globalThis.VideoDecoder && count>=16){
+    try{
+      const {sequential}=await import('./video-decode.js');
+      if(!await sequential(file,video,times,signal,visit))groups.length=0;
+    }catch{groups.length=0;}
+  }
+  if(!groups.length)for(let i=0;i<count;i++){
+    await seek(video,times[i],signal);
+    visit(video,i);
+  }
   const peak=Math.max(0,...groups.map(g=>g.sharpness));
   // Prefer pauses when available. For continuous scrolling, spread picks across the clip.
-  const readable=groups.filter(g=>g.sharpness>=peak*(cards ? .18 : .38));
+  let readable=groups.filter(g=>g.sharpness>=peak*(cards ? .18 : .38));
+  if(auto && cards){
+    const visible=readable.filter(g=>!obscured(g.pixels));
+    if(visible.length)readable=visible;
+  }
   const pauses=readable.filter(g=>g.hits>1);
   // Keep brief cards even when another page was open for much longer.
   if(cards && pauses.length<limit){
@@ -251,7 +275,7 @@ export function videoPicker(mode,onFiles,automatic=false) {
       video.src=url=URL.createObjectURL(file);
       await ready;
       if(!Number.isFinite(video.duration) || video.duration<=0) throw new Error('Нет длительности');
-      const result=await scan(video,signal,status,limit,mode);
+      const result=await scan(video,signal,status,limit,mode,file,automatic && !manual.checked);
       await seek(video,result[0]?.time || 0,signal);
       if(signal.aborted) return;
       frames=result;

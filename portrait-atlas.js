@@ -1,3 +1,4 @@
+import {verifiedAsset} from './model-assets.js';
 import {layout,files} from './portrait-layout.js';
 
 const pending=new Map();
@@ -5,11 +6,11 @@ async function load(key){
   if(!globalThis.DecompressionStream || !globalThis.crypto?.subtle)return null;
   const {hash,length}=files[key];
   const url=new URL('./assets/portrait-'+key+'.bin?v='+hash.slice(0,16),import.meta.url);
-  const response=await fetch(url);
-  if(!response.ok)return null;
-  const bytes=await response.arrayBuffer();
-  const digest=await crypto.subtle.digest('SHA-256',bytes);
-  if(Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')!==hash)return null;
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),30000);
+  let bytes;
+  try{bytes=await verifiedAsset(url,hash,controller.signal);}
+  finally{clearTimeout(timer);}
   const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   const buffer=await new Response(stream).arrayBuffer();
   return buffer.byteLength===length?buffer:null;

@@ -1,11 +1,7 @@
+import {sha256,verifiedAsset} from './model-assets.js';
 import {layout} from './ocr-layout.js';
 
 let pending;
-async function sha256(buffer){
-  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',buffer));
-  return Array.from(digest,n=>n.toString(16).padStart(2,'0')).join('');
-}
-
 async function download(signal){
   // Separate, cacheable files avoid requiring support for HTTP range requests.
   // Old manifests, slow connections and partial deployments use the full pack.
@@ -15,10 +11,8 @@ async function download(signal){
     signal.addEventListener('abort',abort,{once:true});
     const parts=await Promise.all(layout.parts.map(async({size,hash},i)=>{
       const url=new URL('./assets/ocr/fast-'+i+'.bin?v='+hash.slice(0,16),import.meta.url);
-      const response=await fetch(url,{signal:group.signal});
-      if(!response.ok)throw Error();
-      const bytes=await response.arrayBuffer();
-      if(bytes.byteLength!==size || await sha256(bytes)!==hash)throw Error();
+      const bytes=await verifiedAsset(url,hash,group.signal);
+      if(bytes.byteLength!==size)throw Error();
       return bytes;
     })).catch(()=>{group.abort();return null;});
     signal.removeEventListener('abort',abort);

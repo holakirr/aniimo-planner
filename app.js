@@ -60,6 +60,16 @@ async function openView() {
   const params = new URLSearchParams(query);
   const key = Object.hasOwn(routes, name) ? name : 'home';
   const route = routes[key];
+  // Start cold downloads alongside the route and catalog, only on explicit
+  // video entry. The importers share these promises and handle failures.
+  if(!navigator.connection?.saveData && !['slow-2g','2g'].includes(navigator.connection?.effectiveType)){
+    const cards=key==='roster' && params.get('video')==='cards';
+    if(cards)import('./ocr-models.js').then(m=>m.models()).catch(()=>{});
+    if(cards || (key==='sync' && params.get('video')==='1')){
+      import('./portrait-atlas.js').then(m=>m.preparePortraits(cards?'card':'box')).catch(()=>{});
+      import('./video-decode.js').catch(()=>{});
+    }
+  }
   files.open=false;
   document.querySelector('.advice-trigger')?.remove();
   document.querySelector('#file-actions').replaceChildren();

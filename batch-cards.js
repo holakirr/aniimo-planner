@@ -233,45 +233,57 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
     const width=parallel && navigator.hardwareConcurrency>=8 && navigator.deviceMemory>=8
       && list.every(image=>image.size<=512*1024)?4:parallel?2:1;
     const forms=[...byId.values()];
-    for(let i=0;i<list.length;){
-      if(!dialog.open || !dialog.isConnected)return;
-      const batch=list.slice(i,i+width);
-      progress.textContent='Читаем снимки. Готово '+i+' из '+list.length;
-      const results=await Promise.allSettled(batch.map(image=>{
-        if(image.size>20*1024*1024 || !files.accept.split(',').includes(image.type))return null;
-        return readCard(image,job.signal,forms,fromVideo);
-      }));
-      if(!dialog.open || !dialog.isConnected)return;
-      for(const result of results){
-        const image=list[i++];
-        const row=element('section','','card-reader');
-        row.append(element('strong',image.name));
-        rows.append(row);
-        if(result.status==='rejected'){
-          row.append(element('p','Не удалось прочитать снимок.'));
-          continue;
-        }
-        if(!result.value){
-          row.append(element('p','Подойдут PNG, JPEG или WebP до 20 МБ.'));
-          continue;
-        }
-        try {
-          const data=result.value;
-          const preview=element('details');
-          const img=element('img');
-          img.alt=image.name;
-          img.style.width='100%';
-          img.loading='lazy';
-          img.src=URL.createObjectURL(image);
-          urls.push(img.src);
-          preview.append(element('summary','Сверить со снимком'),img);
-          row.append(preview);
-          review(row,data);
-          if(movie && selections.has(row) && !row.querySelector('input:not(:checked)') && !data.look){
-            accepted.append(row);
-          }
-        }catch{row.append(element('p','Не удалось прочитать снимок.'));}
+    // Fill a free lane immediately, but present decisions in file order.
+    let next=0;
+    const queue=list.map(()=>{
+      const slot={};
+      slot.promise=new Promise(resolve=>{slot.resolve=resolve;});
+      return slot;
+    });
+    async function consume(){
+      while(next<list.length && dialog.open && dialog.isConnected){
+        const i=next++,image=list[i];
+        try{
+          const valid=image.size<=20*1024*1024 && files.accept.split(',').includes(image.type);
+          const value=valid ? await readCard(image,job.signal,forms,fromVideo) : null;
+          queue[i].resolve({value});
+        }catch{queue[i].resolve({status:'rejected'});}
       }
+    }
+    for(let lane=0;lane<width;lane++)consume();
+    for(let i=0;i<list.length;i++){
+      if(!dialog.open || !dialog.isConnected)return;
+      progress.textContent='Читаем снимки. Готово '+i+' из '+list.length;
+      const result=await queue[i].promise;
+      if(!dialog.open || !dialog.isConnected)return;
+      const image=list[i];
+      const row=element('section','','card-reader');
+      row.append(element('strong',image.name));
+      rows.append(row);
+      if(result.status==='rejected'){
+        row.append(element('p','Не удалось прочитать снимок.'));
+        continue;
+      }
+      if(!result.value){
+        row.append(element('p','Подойдут PNG, JPEG или WebP до 20 МБ.'));
+        continue;
+      }
+      try {
+        const data=result.value;
+        const preview=element('details');
+        const img=element('img');
+        img.alt=image.name;
+        img.style.width='100%';
+        img.loading='lazy';
+        img.src=URL.createObjectURL(image);
+        urls.push(img.src);
+        preview.append(element('summary','Сверить со снимком'),img);
+        row.append(preview);
+        review(row,data);
+        if(movie && selections.has(row) && !row.querySelector('input:not(:checked)') && !data.look){
+          accepted.append(row);
+        }
+      }catch{row.append(element('p','Не удалось прочитать снимок.'));}
     }
     if(accepted.childElementCount){
       accepted.prepend(element('summary','Карточки с выбранным экземпляром · '+accepted.childElementCount));
