@@ -432,6 +432,7 @@ export async function renderSync(root,quick=false) {
     const cards=el('a','Загрузить запись карточек с характеристиками');
     cards.href='#roster?video=cards';
     const host=el('div'),count=el('p'),controls=el('div','','an-actions');
+    count.setAttribute('role','status');
     let reader,snapshot;
     const review=action('Сверить изменения',event=>{
       event.stopPropagation();
@@ -448,10 +449,14 @@ export async function renderSync(root,quick=false) {
     };
     const update=()=>{
       if(!reader)return;
-      const n=reader.read()?.pets.length;
-      count.textContent=n==null?'Проверь спорные совпадения и отметь нужные карточки.':
-        n?'Добавить в коллекцию · '+n:'Новых карточек не выбрано. Для уже знакомых форм отметь только новых анимо.';
-      review.disabled=n===0;
+      const {selected,detected,manual,confirm,missing}=reader.selection();
+      const total=(selected-manual)+' из '+detected+(manual ? '. Добавлено вручную: '+manual : '');
+      count.textContent='Выбрано для импорта '+total+'.'+
+        (!selected ? ' Отметь только новых анимо.' : '')+
+        (missing ? ' Выбери форму в группах без совпадения ('+missing+').' : '')+
+        (confirm && selected ? ' Подтверди проверку пар вверху списка.' : '')+
+        (selected && !missing && !confirm && !reader.read() ? ' Проверь поля карточек.' : '');
+      review.disabled=selected===0;
     };
     const stop=action('Отменить распознавание',()=>{
       picker.clearVideo();

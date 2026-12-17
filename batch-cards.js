@@ -35,8 +35,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
   const panel=element('section','','card-reader');
   const video=(movie?videoPicker:videoOption)('cards',async frames=>{
     if(scanning || saving || !dialog.open)throw Error('Загрузка недоступна');
-    files.files=frames;
-    await files.onchange();
+    await scanFiles(frames,true);
   },movie);
   if(movie)video.addEventListener('change',event=>{
     if(event.target.files?.length){
@@ -130,12 +129,15 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
     const chosen=chooseInstance(candidates,matches,stats);
     const form=movie && matches.length===1 && !look ? matches[0] : null;
     const repeated=form && [...selections.values()].some(({pet})=>pet.formId===form.id);
-    const fresh=movie && !look && matches.length===1;
+    // A name alone can come from a menu or an introductory screen.
+    const evidence=stats.level!=null || stats.individual?.some(n=>n!=null) || talents.length || rarity;
+    const fresh=form && evidence;
     const newForms=movie && !look ? (matches.length ? matches : [...byId.values()]) : [];
     if(!look)row.append(element('p',!textRead && !names?'Текст не прочитан. Выбери экземпляр вручную.':
       !names?'Имя не распознано. Выбери экземпляр вручную.':
       matches.length>1?names+' · уточни форму и экземпляр.':
       names+' · '+matches[0].form+(chosen?'':
+        form && !evidence?' · найдено только имя. Проверь карточку и выбери анимо вручную.':
         fresh && !candidates.length?(repeated?' · форма уже встретилась в записи. Проверь, другой ли это анимо.':' · новый анимо.'):
         !candidates.length?' · в коллекции нет такой формы.':' · проверь экземпляр вручную.')));
     const select=element('select');
@@ -212,8 +214,9 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
     select.onchange();
   }
 
-  files.onchange=async()=>{
-    const list=Array.from(files.files);
+  files.onchange=()=>scanFiles(files.files,false);
+  async function scanFiles(source,fromVideo){
+    const list=Array.from(source);
     files.value='';
     if(!list.length)return;
     if(list.length>50){
@@ -236,7 +239,7 @@ export function batchCards(root,pets,byId,labels,changeCollection,status,onSaved
       progress.textContent='Читаем снимки. Готово '+i+' из '+list.length;
       const results=await Promise.allSettled(batch.map(image=>{
         if(image.size>20*1024*1024 || !files.accept.split(',').includes(image.type))return null;
-        return readCard(image,job.signal,forms,movie);
+        return readCard(image,job.signal,forms,fromVideo);
       }));
       if(!dialog.open || !dialog.isConnected)return;
       for(const result of results){

@@ -461,6 +461,7 @@ export function renderRecognition(root, {onResult, mode, existing=new Set(), box
   section.append(el('h2', 'Распознавание скриншотов'),
     el('p', 'До пяти снимков во всех категориях, до 50 в режиме «Анимо». Для склада выбери «Ресурсы». Оставь видимыми целые числа под значками. Повторы одного ресурса не суммируются. Снимки остаются в браузере.'),
     el('p', 'Для коллекции выбери «Анимо» и открой бокс с видимыми портретами. Загружай кадры по порядку. Повтор одного файла пропускаем. У карточек нет ID, поэтому проверь совпадения при прокрутке.'), form);
+  let detectedPortraits=0;
   const accepted=el('details','','flow-accepted');
   if(mode){
     category.value=mode;
@@ -624,9 +625,9 @@ export function renderRecognition(root, {onResult, mode, existing=new Set(), box
         else choices();
       }
       if(!match.boxes || existing.has(match.entry.id) ||
-        match.boxes.some(b=>b.previous || !(b.margin>9)))row.dataset.check='true';
+        match.boxes.some(b=>b.previous || b.needsReview || !(b.margin>9)))row.dataset.check='true';
     }
-    const record = {entry, origins:()=>selectedPets.length
+    const record = {manual:!match, entry, origins:()=>selectedPets.length
       ? match.boxes.filter((_,i)=>selectedPets[i].checked).map(box=>box.origin)
       : [null], count:()=>selectedPets.length ? selectedPets.filter(i=>i.checked).length : 1, values:() => Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, key==='level' && input.value==='' ? null : Number(input.value)]))};
     const remove = button('Убрать', () => {
@@ -799,6 +800,17 @@ export function renderRecognition(root, {onResult, mode, existing=new Set(), box
       const unmatched=images.reduce((n,image)=>n+(image.unmatched||0),0);
       const portraits=images.flatMap(image=>image.picked).reduce((n,m)=>n+(m.boxes?.length||0),0);
       const empty = images.filter(image => !image.picked.length).map(image => image.number);
+      if(boxVideo){
+        detectedPortraits=portraits;
+        const obscured=images.flatMap(image=>image.picked).reduce((n,m)=>n+m.boxes.filter(b=>b.needsReview && !b.repeat).length,0);
+        const checked=section.querySelectorAll('.box-portraits input:checked').length;
+        update('Всего портретов '+portraits+' с учётом повторов. Автоматически выбрано '+checked+'.'+
+          (empty.length ? ' Пропущено кадров без распознанной сетки бокса: '+empty.length+' (№ '+empty.join(', ')+').' : '')+
+          (repeated ? ' Пропущено одинаковых кадров: '+repeated+'.' : '')+
+          (obscured ? ' Портретов под рамкой: '+obscured+'. Отметь нужные вручную.' : '')+
+          (possible ? ' Сверь пары и подтверди выбор флажком.' : ' Проверь формы и убери повторы.'));
+        return true;
+      }
       update((portraits ? (possible
         ? 'На кадрах '+portraits+' портретов. Автоматически отмечено для импорта — '+section.querySelectorAll('.box-portraits input:checked').length+'. Проверь совпадения перед сохранением.'
         : 'Всего портретов '+portraits+'. Проверь группы и убери повторы. Боевая сила под портретом не определяет уровень.') :
@@ -879,6 +891,15 @@ export function renderRecognition(root, {onResult, mode, existing=new Set(), box
       if(!catalog || !section.isConnected)return false;
       file.files=files;
       return run();
+    },
+    selection(){
+      return {
+        detected:detectedPortraits,
+        manual:[...rows].filter(row=>row.manual).length,
+        selected:[...rows].reduce((n,row)=>n+row.count(),0),
+        confirm:confirmed.required && !confirmed.checked,
+        missing:form.querySelectorAll('.recognition-row select:invalid').length
+      };
     },
     read(report=false){
       if(!form.checkValidity()){

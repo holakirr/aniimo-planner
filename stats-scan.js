@@ -82,7 +82,7 @@ function templates(level, soft) {
   return list;
 }
 
-function read(gray, cx, cy, level=false, inverse=false, soft=false) {
+function read(gray, cx, cy, level=false, inverse=false, soft=false, onWeak) {
   const scores = [];
   const width = level ? 26 : 10, height = level ? 13 : 9;
   for(let dy=-2; dy<=2; dy++) for(let dx=-2; dx<=2; dx++) {
@@ -113,7 +113,10 @@ function read(gray, cx, cy, level=false, inverse=false, soft=false) {
   const ambiguous=tiny && first==='3' && (second==='5' || second==='8');
   const gap=ambiguous ? .022 : tiny ? .006 : soft ? .008 : .015;
   const minimum=soft==='soft' ? .78 : .72;
-  return scores[first]>minimum && scores[first]-scores[second]>gap ? Number(first) : null;
+  const margin=scores[first]-scores[second];
+  if(!(scores[first]>minimum && margin>gap))return null;
+  if(onWeak && scores[first]<.78 && margin<.06)onWeak(Number(second));
+  return Number(first);
 }
 
 // Locate the six disks together. A dark disk can have light digits.
@@ -154,7 +157,8 @@ function locate(data) {
 export async function scanStats(file,video=false) {
   const bitmap=await createImageBitmap(file);
   try {
-    const original=readPanel(bitmap);
+    const alternatives=video ? [] : null;
+    const original=readPanel(bitmap,alternatives);
     if(!video || bitmap.height<540 || original.level==null ||
        !original.individual?.includes(null))return original;
     // Video encoders often upscale soft glyphs. Require agreement across
@@ -171,10 +175,13 @@ export async function scanStats(file,video=false) {
         const digit=passes[0][i];
         if(digit==null || !passes.every(pass=>pass[i]===digit))return value;
         if(value==null || value===digit)return digit;
-        // Correct a conflicting reading only with a complete second panel
-        // and four corroborating original values.
-        const reliable=passes.every(pass=>!pass.includes(null)) &&
-          original.individual.filter((n,j)=>n!=null && passes.every(pass=>pass[j]===n)).length>=4;
+        // A resampling is not an independent observation. Only reconsider
+        // a weak disk if its runner-up matches three identical full panels
+        // and every other legible original digit agrees.
+        const reliable=alternatives[i]===digit &&
+          passes.every(pass=>pass.every((n,j)=>n!=null && n===passes[0][j])) &&
+          original.individual.filter(n=>n!=null).length>=4 &&
+          original.individual.every((n,j)=>j===i || n==null || n===passes[0][j]);
         return reliable ? digit : null;
       });
     }
@@ -182,7 +189,7 @@ export async function scanStats(file,video=false) {
   } finally {bitmap.close();}
 }
 
-function readPanel(bitmap) {
+function readPanel(bitmap,alternatives) {
   const soft=bitmap.height<420?'tiny':bitmap.height<540?'soft':false;
   const ctx=surface(1080,1080);
   if(bitmap.height<360 || bitmap.width<bitmap.height*.5) return {level:null};
@@ -193,11 +200,11 @@ function readPanel(bitmap) {
   const centre=locate(data);
   if(!centre) return {level:null};
   const [x,y]=centre;
-  const individual=slots.map(([dx,dy])=>{
+  const individual=slots.map(([dx,dy],i)=>{
     // A dark disk contains the combined value, even when it is below 10.
     const cx=x+dx,cy=y+dy;
     if(ring.filter(([i,j])=>gray(cx+i,cy+j)>109).length<4)return null;
-    return read(gray,cx,cy,false,false,soft);
+    return read(gray,cx,cy,false,false,soft,alternatives && (n=>{alternatives[i]=n;}));
   });
   // Yellow-on-dark disks include acquired potential. read() only accepts
   // dark-on-light disks. Fill the missing entries from the white-on-dark

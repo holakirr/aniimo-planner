@@ -111,7 +111,14 @@ async function scan(video,signal,status,limit,mode) {
   const readable=groups.filter(g=>g.sharpness>=peak*(cards ? .18 : .38));
   const pauses=readable.filter(g=>g.hits>1);
   // Keep brief cards even when another page was open for much longer.
-  const pool=cards && readable.length<=limit ? readable : pauses.length>=2 ? pauses : readable;
+  if(cards && pauses.length<limit){
+    const brief=readable.filter(g=>g.hits===1);
+    return pauses.concat(spread(brief,limit-pauses.length)).sort((a,b)=>a.time-b.time);
+  }
+  return spread(pauses.length>=2 ? pauses : readable,limit);
+}
+
+function spread(pool,limit){
   const size=Math.min(limit,pool.length);
   return Array.from({length:size},(_,i)=>{
     const start=Math.floor(i*pool.length/size);

@@ -39,7 +39,9 @@ export function quickPlan(root,{plan,read,save}){
     const clear=node('button','Очистить');
     clear.hidden=true;
     clear.onclick=()=>{file.value='';file.onchange();};
+    const slot={mode,title,file,boxVideo:false};
     file.onchange=()=>{
+      slot.boxVideo=false;
       clear.hidden=!file.files.length;
       caption.textContent=file.files.length?'Выбрано снимков · '+file.files.length:'Выбрать снимки';
       update();
@@ -50,10 +52,11 @@ export function quickPlan(root,{plan,read,save}){
       if(intro.inert || intro.hidden || !box.isConnected)throw Error('Закрыто');
       file.files=frames;
       file.onchange();
+      slot.boxVideo=mode==='pets';
     });
     box.append(video);
     inputs.append(box);
-    return {mode,title,file};
+    return slot;
   });
   const actions=node('div','','flow-buttons');
   actions.append(scan,link('Рассчитать по сохранённым данным','#base?optimize=personal'));
@@ -106,12 +109,12 @@ export function quickPlan(root,{plan,read,save}){
       const existing=new Set((JSON.parse(snapshot[0])||[]).map(p=>p.formId));
       JSON.parse(snapshot[1]);
       review.append(node('h2','2. Проверь спорные совпадения'));
-      for(const {mode,title,file} of slots){
+      for(const {mode,title,file,boxVideo} of slots){
         if(!file.files.length)continue;
         const block=node('section','','an-panel'),host=node('div');
         block.append(node('h3',title),host);
         review.append(block);
-        const reader=renderRecognition(host,{mode,existing});
+        const reader=renderRecognition(host,{mode,existing,boxVideo});
         if(!await reader.scan(file.files)){
           if(!page.isConnected)return;
           const error=host.querySelector('.recognition-status').textContent;
