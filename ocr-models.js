@@ -1,4 +1,4 @@
-import {sha256,verifiedAsset} from './model-assets.js';
+import {sha256,verifiedAsset,download as fetchAsset} from './model-assets.js';
 import {layout} from './ocr-layout.js';
 
 let pending;
@@ -20,9 +20,8 @@ async function download(signal){
   }
 
   const url=new URL('./assets/ocr/fast.bin?v='+layout.hash.slice(0,16),import.meta.url);
-  const response=await fetch(url,{signal});
-  if(!response.ok)throw Error();
-  return response.body;
+  // Check the whole pack after decompression against layout.hash.
+  return new Blob([await fetchAsset(url,null,signal,20000)]).stream();
 }
 
 async function load(signal){
@@ -43,7 +42,7 @@ export function models(){
   if(!pending){
     // A stalled connection must not block all subsequent imports in this tab.
     const controller=new AbortController();
-    const timeout=setTimeout(()=>controller.abort(),30000);
+    const timeout=setTimeout(()=>controller.abort(),180000);
     pending=load(controller.signal).catch(()=>{pending=null;return null;})
       .finally(()=>clearTimeout(timeout));
   }

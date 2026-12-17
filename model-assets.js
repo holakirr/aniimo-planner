@@ -4,29 +4,32 @@ export async function sha256(bytes){
   return Array.from(digest,n=>n.toString(16).padStart(2,'0')).join('');
 }
 
-async function download(url,hash,signal){
+export async function download(url,hash,signal,initial=6000){
   const controller=new AbortController();
   const abort=()=>controller.abort();
   signal?.throwIfAborted();
   signal?.addEventListener('abort',abort,{once:true});
   let timer;
-  const reset=()=>{
+  const reset=ms=>{
     clearTimeout(timer);
-    timer=setTimeout(abort,6000);
+    timer=setTimeout(abort,ms);
   };
   try{
-    reset();
+    reset(initial);
     const response=await fetch(url,{signal:controller.signal});
     if(!response.ok)throw Error('Asset unavailable');
     const reader=response.body.getReader(), chunks=[];
+    let size=0;
     for(;;){
       const {done,value}=await reader.read();
       if(done)break;
+      size+=value.byteLength;
+      if(size>16*1024*1024){abort();throw Error('Asset too large');}
       chunks.push(value);
-      reset();
+      if(value.byteLength)reset(20000);
     }
     const bytes=await new Blob(chunks).arrayBuffer();
-    if(await sha256(bytes)!==hash)throw Error('Asset integrity');
+    if(hash && await sha256(bytes)!==hash)throw Error('Asset integrity');
     return bytes;
   }finally{
     signal?.removeEventListener('abort',abort);
@@ -66,7 +69,7 @@ export async function verifiedAsset(url,hash,signal){
     signal?.throwIfAborted();
     const retry=new URL(url);
     retry.searchParams.set('retry','1');
-    bytes=await download(retry,hash,signal);
+    bytes=await download(retry,hash,signal,20000);
   }
   if(cache)cache.put(url,new Response(bytes)).catch(()=>{});
   return bytes;

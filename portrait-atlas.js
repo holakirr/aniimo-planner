@@ -7,7 +7,7 @@ async function load(key){
   const {hash,length}=files[key];
   const url=new URL('./assets/portrait-'+key+'.bin?v='+hash.slice(0,16),import.meta.url);
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),30000);
+  const timer=setTimeout(()=>controller.abort(),180000);
   let bytes;
   try{bytes=await verifiedAsset(url,hash,controller.signal);}
   finally{clearTimeout(timer);}
@@ -17,7 +17,14 @@ async function load(key){
 }
 
 export function preparePortraits(key){
-  if(!pending.has(key))pending.set(key,load(key).catch(()=>null));
+  if(!pending.has(key)){
+    const task=load(key).catch(()=>null);
+    pending.set(key,task);
+    // Keep a failed batch on the image fallback without poisoning later visits.
+    task.then(value=>{
+      if(!value)setTimeout(()=>pending.delete(key),30000);
+    });
+  }
   return pending.get(key);
 }
 

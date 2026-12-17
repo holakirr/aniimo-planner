@@ -185,7 +185,7 @@ export async function cardText(file,signal,review) {
     return await new Promise((resolve,reject)=>{
       stop=()=>reject(Error());
       signal.addEventListener('abort',stop,{once:true});
-      timer=setTimeout(stop,45000);
+
       const fallback=()=>first?resolve({first,bands,second:[]}):stop();
       worker.onerror=fallback;
       worker.onmessage=({data})=>{
@@ -204,7 +204,11 @@ export async function cardText(file,signal,review) {
         worker.postMessage({retry});
       };
       ready.then(pack=>{
-        if(!signal.aborted)worker.postMessage({frames,pack},frames.filter(Boolean).map(f=>f.bytes));
+        if(signal.aborted)return;
+        // Downloads have their own inactivity budget. Start timing the
+        // engine only once it can actually process this card.
+        timer=setTimeout(stop,45000);
+        worker.postMessage({frames,pack},frames.filter(Boolean).map(f=>f.bytes));
       }).catch(stop);
     });
   } finally {
