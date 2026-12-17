@@ -5,4 +5,4 @@ Apache License 2.0, see LICENSE.
 English second pass: tesseract-ocr/tessdata_best, eng.traineddata (Git blob 176dc3220de7db34d3b3aecbfa42043a6038348b), Apache License 2.0.
 https://github.com/tesseract-ocr/tessdata_best
 
-loader.js and fast.bin are lossless repackagings of the bundled Tesseract runtime and tessdata_fast models. Rebuild with node tools/build-ocr.cjs.
+loader.js, fast.bin and fast-*.bin are lossless repackagings of the bundled Tesseract runtime and tessdata_fast models. Rebuild with node tools/build-ocr.cjs.
