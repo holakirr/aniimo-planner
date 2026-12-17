@@ -4,7 +4,7 @@ export async function sha256(bytes){
   return Array.from(digest,n=>n.toString(16).padStart(2,'0')).join('');
 }
 
-export async function download(url,hash,signal,initial=6000){
+export async function download(url,hash,signal,initial=6000,onFirstByte){
   const controller=new AbortController();
   const abort=()=>controller.abort();
   signal?.throwIfAborted();
@@ -26,7 +26,11 @@ export async function download(url,hash,signal,initial=6000){
       size+=value.byteLength;
       if(size>16*1024*1024){abort();throw Error('Asset too large');}
       chunks.push(value);
-      if(value.byteLength)reset(20000);
+      if(value.byteLength){
+        onFirstByte?.();
+        onFirstByte=null;
+        reset(20000);
+      }
     }
     const bytes=await new Blob(chunks).arrayBuffer();
     if(hash && await sha256(bytes)!==hash)throw Error('Asset integrity');
@@ -67,25 +71,43 @@ function mirror(url){
   return path?new URL(path[1]+'.bin',cdn):null;
 }
 
+// Use the existing connection first. If no data arrives, let the mirror
+// compete without throwing away an in-flight response. Metered connections
+// only switch on failure. The first SHA-verified result wins.
+async function retrieve(url,remote,hash,signal){
+  if(!remote)return download(url,hash,signal);
+  const controller=new AbortController();
+  let start,timer;
+  const gate=new Promise(resolve=>{start=resolve;});
+  const stop=()=>{clearTimeout(timer);controller.abort();start();};
+  signal?.throwIfAborted();
+  signal?.addEventListener('abort',stop,{once:true});
+  if(!navigator.connection?.saveData && !['slow-2g','2g'].includes(navigator.connection?.effectiveType)){
+    timer=setTimeout(start,1000);
+  }
+  try{
+    const primary=download(url,hash,controller.signal,10000,()=>clearTimeout(timer));
+    primary.catch(start);
+    const secondary=gate.then(()=>download(remote,hash,controller.signal,10000));
+    return await Promise.any([primary,secondary]);
+  }finally{
+    signal?.removeEventListener('abort',stop);
+    stop();
+  }
+}
+
 export async function verifiedAsset(url,hash,signal){
   signal?.throwIfAborted();
   const {cache,bytes:hit}=await lookup(url,hash,signal);
   signal?.throwIfAborted();
   if(hit)return hit;
-  const remote=mirror(url);
   let bytes;
-  if(remote){
-    try{bytes=await download(remote,hash,signal,3000);}
-    catch{signal?.throwIfAborted();}
-  }
-  if(!bytes){
-    try{bytes=await download(url,hash,signal);}
-    catch{
-      signal?.throwIfAborted();
-      const retry=new URL(url);
-      retry.searchParams.set('retry','1');
-      bytes=await download(retry,hash,signal,20000);
-    }
+  try{bytes=await retrieve(url,mirror(url),hash,signal);}
+  catch{
+    signal?.throwIfAborted();
+    const retry=new URL(url);
+    retry.searchParams.set('retry','1');
+    bytes=await download(retry,hash,signal,20000);
   }
   if(cache)cache.put(url,new Response(bytes)).catch(()=>{});
   return bytes;
